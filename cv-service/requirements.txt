@@ -1,0 +1,5 @@
+# MediaPipe is pinned to 0.10.21: newer versions (1.x) ship an unsigned DLL that
+# Windows Smart App Control blocks. 0.10.21 brings its own OpenCV + NumPy versions.
+mediapipe==0.10.21
+opencv-contrib-python==4.11.0.86
+numpy==1.26.4

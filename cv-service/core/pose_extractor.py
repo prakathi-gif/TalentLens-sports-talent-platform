@@ -1,0 +1,107 @@
+"""
+Runs MediaPipe Pose on every frame of a video and returns the keypoints.
+
+Output format (a plain dict, easy to save as JSON):
+{
+  "fps": 30.0,
+  "width": 1280,
+  "height": 720,
+  "frames": [
+    {"frame": 0, "time_ms": 0, "landmarks": [{"x":..,"y":..,"z":..,"visibility":..}, ... 33 items]},
+    {"frame": 1, "time_ms": 33, "landmarks": None},   # None = no person found
+    ...
+  ]
+}
+x and y are normalised (0..1) by MediaPipe; multiply by width/height for pixels.
+"""
+
+import os
+
+import cv2
+import mediapipe as mp
+from mediapipe.tasks.python import BaseOptions
+from mediapipe.tasks.python import vision
+
+import config
+
+# The 33 body points MediaPipe Pose returns, in order.
+# Defined here (not imported) so the code works across MediaPipe versions.
+LANDMARK_NAMES = [
+    "NOSE", "LEFT_EYE_INNER", "LEFT_EYE", "LEFT_EYE_OUTER",
+    "RIGHT_EYE_INNER", "RIGHT_EYE", "RIGHT_EYE_OUTER", "LEFT_EAR", "RIGHT_EAR",
+    "MOUTH_LEFT", "MOUTH_RIGHT", "LEFT_SHOULDER", "RIGHT_SHOULDER",
+    "LEFT_ELBOW", "RIGHT_ELBOW", "LEFT_WRIST", "RIGHT_WRIST",
+    "LEFT_PINKY", "RIGHT_PINKY", "LEFT_INDEX", "RIGHT_INDEX",
+    "LEFT_THUMB", "RIGHT_THUMB", "LEFT_HIP", "RIGHT_HIP",
+    "LEFT_KNEE", "RIGHT_KNEE", "LEFT_ANKLE", "RIGHT_ANKLE",
+    "LEFT_HEEL", "RIGHT_HEEL", "LEFT_FOOT_INDEX", "RIGHT_FOOT_INDEX",
+]
+# Landmark index by name, e.g. LANDMARK_INDEX["LEFT_HIP"] == 23
+LANDMARK_INDEX = {name: i for i, name in enumerate(LANDMARK_NAMES)}
+
+
+def create_landmarker():
+    """Create a MediaPipe PoseLandmarker in VIDEO mode (uses tracking between frames)."""
+    if not os.path.exists(config.POSE_MODEL_PATH):
+        raise FileNotFoundError(
+            f"Pose model not found at {config.POSE_MODEL_PATH}. "
+            "Run: python download_model.py"
+        )
+
+    options = vision.PoseLandmarkerOptions(
+        base_options=BaseOptions(model_asset_path=config.POSE_MODEL_PATH),
+        running_mode=vision.RunningMode.VIDEO,
+        num_poses=1,
+        min_pose_detection_confidence=config.MIN_DETECTION_CONFIDENCE,
+        min_tracking_confidence=config.MIN_TRACKING_CONFIDENCE,
+    )
+    return vision.PoseLandmarker.create_from_options(options)
+
+
+def extract_keypoints(video_path):
+    """Read the video frame by frame and return keypoints for each frame."""
+    if not os.path.exists(video_path):
+        raise FileNotFoundError(f"Video not found: {video_path}")
+
+    cap = cv2.VideoCapture(video_path)
+    if not cap.isOpened():
+        raise ValueError(f"Could not open video: {video_path}")
+
+    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0  # some files report 0 fps
+    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+
+    frames = []
+    frame_index = 0
+
+    with create_landmarker() as landmarker:
+        while True:
+            ok, frame_bgr = cap.read()
+            if not ok:
+                break  # end of video
+
+            # MediaPipe expects RGB images; OpenCV reads BGR.
+            frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+            mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=frame_rgb)
+
+            # VIDEO mode needs a timestamp that always increases.
+            time_ms = int(frame_index * 1000 / fps)
+            result = landmarker.detect_for_video(mp_image, time_ms)
+
+            landmarks = None
+            if result.pose_landmarks:  # list of people; we asked for 1
+                landmarks = [
+                    {
+                        "x": lm.x,
+                        "y": lm.y,
+                        "z": lm.z,
+                        "visibility": lm.visibility,
+                    }
+                    for lm in result.pose_landmarks[0]
+                ]
+
+            frames.append({"frame": frame_index, "time_ms": time_ms, "landmarks": landmarks})
+            frame_index += 1
+
+    cap.release()
+    return {"fps": fps, "width": width, "height": height, "frames": frames}

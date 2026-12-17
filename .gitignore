@@ -1,0 +1,18 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+
+# Downloaded model files (re-download with: python download_model.py)
+cv-service/models/
+
+# Videos and generated output (can be large / personal)
+cv-service/samples/
+cv-service/output/
+*.mp4
+*.mov
+*.webm
+*.avi
+
+# Secrets
+.env
