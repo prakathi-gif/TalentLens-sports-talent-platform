@@ -17,3 +17,10 @@ cv-service/uploads/
 
 # Secrets
 .env
+
+# Node
+node_modules/
+backend/storage/
+
+# Personal learning notes (kept local only)
+PROJECT_NOTES.md

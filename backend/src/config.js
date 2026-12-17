@@ -1,0 +1,82 @@
+// All backend settings in one place.
+// Values marked process.env.X can be changed in a .env file (see .env.example).
+require("dotenv").config({ quiet: true });
+const path = require("path");
+
+const ROOT = path.join(__dirname, "..");
+const STORAGE_DIR = path.join(ROOT, "storage");
+
+module.exports = {
+  port: Number(process.env.PORT || 5000),
+
+  // The React app's address (allowed to call this API from the browser).
+  corsOrigin: process.env.CORS_ORIGIN || "http://localhost:5173",
+
+  // Python CV service (Stage 3).
+  cvServiceUrl: process.env.CV_SERVICE_URL || "http://127.0.0.1:8000",
+  cvTimeoutMs: Number(process.env.CV_TIMEOUT_MS || 5 * 60 * 1000), // 5 minutes
+
+  // Local storage folders.
+  storageDir: STORAGE_DIR,
+  uploadsDir: path.join(STORAGE_DIR, "uploads"),     // original videos
+  annotatedDir: path.join(STORAGE_DIR, "annotated"), // videos with skeleton overlay
+  dataDir: path.join(STORAGE_DIR, "data"),           // JSON "database" files
+
+  // Upload rules.
+  maxUploadMb: Number(process.env.MAX_UPLOAD_MB || 100),
+  allowedVideoExtensions: [".mp4", ".mov", ".webm", ".avi", ".mkv"],
+
+  // Which number is used as the score for percentiles and the leaderboard:
+  //   "goodReps"  = only reps with good form count (like an official test)
+  //   "totalReps" = every counted rep
+  scoreMetric: process.env.SCORE_METRIC || "goodReps",
+
+  // Athlete profile rules.
+  athlete: {
+    minAge: 8,
+    maxAge: 60,
+    genders: ["male", "female", "other"],
+    minHeightCm: 100,
+    maxHeightCm: 250,
+  },
+
+  // The fitness tests athletes can take. ids must match the CV service.
+  tests: [
+    {
+      id: "situp",
+      name: "Sit-ups",
+      description: "Core strength and endurance.",
+      unit: "reps",
+      recommendedDurationS: 60,
+      instructions: [
+        "Place the phone on the floor to your side so your whole body is in frame (side view).",
+        "Lie on your back with knees bent and feet flat.",
+        "Sit up until your chest is close to your knees, then lie back down fully.",
+      ],
+    },
+    {
+      id: "pushup",
+      name: "Push-ups",
+      description: "Upper-body strength and endurance.",
+      unit: "reps",
+      recommendedDurationS: 60,
+      instructions: [
+        "Place the phone to your side at floor level so your whole body is in frame (side view).",
+        "Keep your body in a straight line from head to heels.",
+        "Lower until your elbows bend to about 90 degrees, then push back up fully.",
+      ],
+    },
+    {
+      id: "squat",
+      name: "Squats",
+      description: "Leg strength and endurance.",
+      unit: "reps",
+      recommendedDurationS: 60,
+      instructions: [
+        "Place the phone at hip height to your side so your whole body is in frame (side view).",
+        "Stand with feet shoulder-width apart and keep your chest up.",
+        "Lower until your thighs are parallel to the floor, then stand up fully.",
+      ],
+    },
+  ],
+};
