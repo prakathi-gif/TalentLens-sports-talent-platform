@@ -112,7 +112,22 @@ FULL_BODY_JOINTS = ("SHOULDER", "HIP", "KNEE", "ANKLE")
 # Annotated output video
 # ---------------------------------------------------------------------------
 OUTPUT_DIR = os.path.join(BASE_DIR, "output")
-# "avc1" = H.264, which plays in web browsers. Falls back to "mp4v" if unavailable.
-VIDEO_CODECS = ["avc1", "mp4v"]
+ANNOTATED_DIR = os.path.join(OUTPUT_DIR, "annotated")  # used by the API
+# Videos are encoded as H.264 (plays in every web browser) using the ffmpeg
+# that comes with the imageio-ffmpeg package.
+# CRF = quality: lower = better quality + bigger file. 18 (near lossless) .. 30 (small).
+VIDEO_CRF = 26
 FEEDBACK_DISPLAY_SECONDS = 1.5  # how long a rep's feedback stays on screen
 
+# ---------------------------------------------------------------------------
+# API service (FastAPI)
+# ---------------------------------------------------------------------------
+# Values can be overridden with environment variables (no secrets here).
+HOST = os.getenv("CV_HOST", "127.0.0.1")
+PORT = int(os.getenv("CV_PORT", "8000"))
+# Public address of this service, used to build links to annotated videos.
+PUBLIC_URL = os.getenv("CV_PUBLIC_URL", f"http://{HOST}:{PORT}")
+
+UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")  # temporary copies of incoming videos
+MAX_UPLOAD_MB = int(os.getenv("CV_MAX_UPLOAD_MB", "100"))
+ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".mov", ".webm", ".avi", ".mkv"}

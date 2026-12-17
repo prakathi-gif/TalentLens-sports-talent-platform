@@ -3,3 +3,13 @@
 mediapipe==0.10.21
 opencv-contrib-python==4.11.0.86
 numpy==1.26.4
+# Bundles an ffmpeg binary, used to write small browser-playable H.264 videos
+imageio-ffmpeg==0.8.2
+
+# Web service
+fastapi==0.168.2
+uvicorn[standard]==0.58.0
+python-multipart==0.0.36
+
+# Only needed for running the API tests (FastAPI's TestClient uses it)
+httpx==0.29.0

@@ -8,6 +8,7 @@ Creates the annotated output video:
 import os
 
 import cv2
+import imageio_ffmpeg
 
 import config
 from core.pose_extractor import LANDMARK_INDEX
@@ -33,13 +34,24 @@ YELLOW = (0, 220, 255)
 
 
 def _open_writer(path, fps, width, height):
-    """Open a video writer, trying browser-friendly H.264 first."""
+    """
+    Start an ffmpeg process that encodes the frames we send it as H.264 MP4.
+    (OpenCV's own writer makes huge files on Windows and can't do H.264 on Linux.)
+    """
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    for codec in config.VIDEO_CODECS:
-        writer = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*codec), fps, (width, height))
-        if writer.isOpened():
-            return writer
-    raise RuntimeError("Could not create output video with any codec in config.VIDEO_CODECS")
+    writer = imageio_ffmpeg.write_frames(
+        path,
+        (width, height),
+        fps=fps,
+        pix_fmt_in="bgr24",        # OpenCV frames are BGR
+        codec="libx264",
+        quality=None,              # we set quality with CRF below instead
+        macro_block_size=2,        # H.264 needs even width/height; pads if needed
+        output_params=["-crf", str(config.VIDEO_CRF), "-preset", "veryfast",
+                       "-movflags", "+faststart"],  # faststart = video can play while downloading
+    )
+    writer.send(None)  # start the ffmpeg process
+    return writer
 
 
 def _draw_skeleton(img, landmarks, width, height):
@@ -137,8 +149,8 @@ def create_annotated_video(video_path, output_path, keypoints, angles, reps, exe
             box_h = int(32 * scale) * len(lines) + 12
             _draw_text_box(img, lines, (10, height - box_h - 10), scale, colors)
 
-        writer.write(img)
+        writer.send(img)
 
     cap.release()
-    writer.release()
+    writer.close()  # finish the file
     return output_path

@@ -9,6 +9,7 @@ cv-service/models/
 # Videos and generated output (can be large / personal)
 cv-service/samples/
 cv-service/output/
+cv-service/uploads/
 *.mp4
 *.mov
 *.webm
