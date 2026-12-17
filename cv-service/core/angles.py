@@ -26,32 +26,34 @@ def calculate_angle(a, b, c):
     return float(np.degrees(np.arccos(cosine)))
 
 
-def joint_angle_for_frame(landmarks, joint, width, height):
+def best_side_points(landmarks, names, width, height):
     """
-    Angle for a joint like ("SHOULDER", "HIP", "KNEE") on one frame.
+    Pixel coordinates of body parts like ("SHOULDER", "HIP", "KNEE").
 
     Tries the LEFT and RIGHT side of the body and uses the side the camera
-    sees better (higher visibility). Returns None if neither side is visible.
+    sees better (higher visibility). Returns a list of (x, y) or None.
     """
     if landmarks is None:
         return None
 
-    best_angle, best_visibility = None, -1.0
-
+    best_points, best_visibility = None, -1.0
     for side in ("LEFT", "RIGHT"):
-        points = [landmarks[LANDMARK_INDEX[f"{side}_{name}"]] for name in joint]
+        points = [landmarks[LANDMARK_INDEX[f"{side}_{name}"]] for name in names]
         visibility = min(p["visibility"] for p in points)
-        if visibility < config.MIN_LANDMARK_VISIBILITY or visibility <= best_visibility:
-            continue
+        if visibility >= config.MIN_LANDMARK_VISIBILITY and visibility > best_visibility:
+            # Convert normalised coords to pixels so angles aren't stretched
+            # by a non-square video (e.g. 1280x720).
+            best_points = [(p["x"] * width, p["y"] * height) for p in points]
+            best_visibility = visibility
+    return best_points
 
-        # Convert normalised coords to pixels so the angle isn't stretched
-        # by a non-square video (e.g. 1280x720).
-        a, b, c = [(p["x"] * width, p["y"] * height) for p in points]
-        angle = calculate_angle(a, b, c)
-        if angle is not None:
-            best_angle, best_visibility = angle, visibility
 
-    return best_angle
+def joint_angle_for_frame(landmarks, joint, width, height):
+    """Angle for a joint like ("SHOULDER", "HIP", "KNEE") on one frame, or None."""
+    points = best_side_points(landmarks, joint, width, height)
+    if points is None:
+        return None
+    return calculate_angle(*points)
 
 
 def smooth(values, window):

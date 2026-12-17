@@ -7,8 +7,9 @@ Output format (a plain dict, easy to save as JSON):
   "width": 1280,
   "height": 720,
   "frames": [
-    {"frame": 0, "time_ms": 0, "landmarks": [{"x":..,"y":..,"z":..,"visibility":..}, ... 33 items]},
-    {"frame": 1, "time_ms": 33, "landmarks": None},   # None = no person found
+    {"frame": 0, "time_ms": 0, "num_people": 1,
+     "landmarks": [{"x":..,"y":..,"z":..,"visibility":..}, ... 33 items]},
+    {"frame": 1, "time_ms": 33, "num_people": 0, "landmarks": None},   # None = no person found
     ...
   ]
 }
@@ -51,11 +52,18 @@ def create_landmarker():
     options = vision.PoseLandmarkerOptions(
         base_options=BaseOptions(model_asset_path=config.POSE_MODEL_PATH),
         running_mode=vision.RunningMode.VIDEO,
-        num_poses=1,
+        num_poses=config.MAX_PEOPLE_TO_DETECT,
         min_pose_detection_confidence=config.MIN_DETECTION_CONFIDENCE,
         min_tracking_confidence=config.MIN_TRACKING_CONFIDENCE,
     )
     return vision.PoseLandmarker.create_from_options(options)
+
+
+def _body_size(person_landmarks):
+    """Area of the box around a person's landmarks (normalised units)."""
+    xs = [lm.x for lm in person_landmarks]
+    ys = [lm.y for lm in person_landmarks]
+    return (max(xs) - min(xs)) * (max(ys) - min(ys))
 
 
 def extract_keypoints(video_path):
@@ -88,19 +96,22 @@ def extract_keypoints(video_path):
             time_ms = int(frame_index * 1000 / fps)
             result = landmarker.detect_for_video(mp_image, time_ms)
 
+            people = result.pose_landmarks  # one list of 33 points per person found
             landmarks = None
-            if result.pose_landmarks:  # list of people; we asked for 1
+            if people:
+                # If more than one person is found, the athlete is the biggest one in frame.
+                athlete = max(people, key=_body_size)
                 landmarks = [
-                    {
-                        "x": lm.x,
-                        "y": lm.y,
-                        "z": lm.z,
-                        "visibility": lm.visibility,
-                    }
-                    for lm in result.pose_landmarks[0]
+                    {"x": lm.x, "y": lm.y, "z": lm.z, "visibility": lm.visibility}
+                    for lm in athlete
                 ]
 
-            frames.append({"frame": frame_index, "time_ms": time_ms, "landmarks": landmarks})
+            frames.append({
+                "frame": frame_index,
+                "time_ms": time_ms,
+                "num_people": len(people),
+                "landmarks": landmarks,
+            })
             frame_index += 1
 
     cap.release()

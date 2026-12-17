@@ -31,4 +31,37 @@ with_gaps = [150, 120, None, 70, None, 120, 150]
 assert len(count_reps(with_gaps, 115, 75)) == 1
 print("count_reps (missing frames): OK")
 
+# --- Form checks with fake body positions (pixel coords on a 1000x1000 video) ---
+from core.form_checks import check_pushup, check_squat
+from core.pose_extractor import LANDMARK_NAMES
+import config
+
+
+def fake_frame(points):
+    """Build one frame: LEFT-side joints at the given (x, y), everything else invisible."""
+    landmarks = [{"x": 0, "y": 0, "z": 0, "visibility": 0.0} for _ in LANDMARK_NAMES]
+    for name, (x, y) in points.items():
+        landmarks[LANDMARK_NAMES.index(f"LEFT_{name}")] = {"x": x / 1000, "y": y / 1000, "z": 0, "visibility": 1.0}
+    return {"landmarks": landmarks}
+
+
+pushup_rules = config.EXERCISES["pushup"]["form"]
+deep_rep = {"min_angle": 85}
+straight = fake_frame({"SHOULDER": (300, 500), "HIP": (550, 500), "ANKLE": (800, 500)})
+sagging = fake_frame({"SHOULDER": (300, 500), "HIP": (550, 600), "ANKLE": (800, 500)})  # hip lower
+raised = fake_frame({"SHOULDER": (300, 500), "HIP": (550, 400), "ANKLE": (800, 500)})   # hip higher
+assert check_pushup(deep_rep, [straight], 1000, 1000, pushup_rules) == []
+assert check_pushup(deep_rep, [sagging], 1000, 1000, pushup_rules) == ["pushup_hips_sagging"]
+assert check_pushup(deep_rep, [raised], 1000, 1000, pushup_rules) == ["pushup_hips_raised"]
+assert check_pushup({"min_angle": 105}, [straight], 1000, 1000, pushup_rules) == ["pushup_not_low_enough"]
+print("push-up form checks: OK")
+
+squat_rules = config.EXERCISES["squat"]["form"]
+upright = fake_frame({"SHOULDER": (500, 300), "HIP": (520, 600)})   # torso almost vertical
+leaning = fake_frame({"SHOULDER": (800, 450), "HIP": (500, 600)})   # torso tipped forward
+assert check_squat({"min_angle": 90}, [upright], 1000, 1000, squat_rules) == []
+assert check_squat({"min_angle": 115}, [upright], 1000, 1000, squat_rules) == ["squat_not_deep_enough"]
+assert check_squat({"min_angle": 90}, [leaning], 1000, 1000, squat_rules) == ["squat_leaning_forward"]
+print("squat form checks: OK")
+
 print("\nAll checks passed.")

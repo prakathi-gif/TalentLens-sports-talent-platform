@@ -11,9 +11,6 @@ Example for sit-ups (hip angle):
   lying (150 deg) -> sits up (60 deg) -> lies back (150 deg)  = 1 rep
 """
 
-import config
-from core.angles import joint_angle_for_frame, smooth
-
 
 def count_reps(angles, start_angle, peak_angle):
     """
@@ -66,35 +63,3 @@ def count_reps(angles, start_angle, peak_angle):
 
     return reps
 
-
-
-def analyze_exercise(keypoints, exercise):
-    """
-    Full pipeline for one exercise: keypoints -> angles -> smoothed angles -> reps.
-    `keypoints` is the output of pose_extractor.extract_keypoints().
-    """
-    if exercise not in config.EXERCISES:
-        raise ValueError(f"Unknown exercise '{exercise}'. Options: {list(config.EXERCISES)}")
-
-    settings = config.EXERCISES[exercise]
-    width, height = keypoints["width"], keypoints["height"]
-
-    raw_angles = [
-        joint_angle_for_frame(f["landmarks"], settings["joint"], width, height)
-        for f in keypoints["frames"]
-    ]
-    angles = smooth(raw_angles, config.SMOOTHING_WINDOW)
-
-    reps = count_reps(angles, settings["start_angle"], settings["peak_angle"])
-
-    fps = keypoints["fps"]
-    for rep in reps:
-        rep["start_time_s"] = round(rep["start_frame"] / fps, 2)
-        rep["end_time_s"] = round(rep["end_frame"] / fps, 2)
-
-    return {
-        "exercise": exercise,
-        "rep_count": len(reps),
-        "reps": reps,
-        "angles": [None if a is None else round(a, 1) for a in angles],
-    }
