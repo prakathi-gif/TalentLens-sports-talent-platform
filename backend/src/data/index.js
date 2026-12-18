@@ -117,8 +117,18 @@ async function listResultsByAthlete(athleteId, testType) {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
+// How many tests were taken for one test type (optionally by age group / gender).
+async function countResults({ testType, ageGroup, gender }) {
+  const results = readAll("results").filter(
+    (r) => r.testType === testType && (!ageGroup || r.ageGroup === ageGroup) && (!gender || r.gender === gender)
+  );
+  const scored = results.filter((r) => r.status === "ok").length;
+  return { total: results.length, scored, rejected: results.length - scored };
+}
+
 // Leaderboard: each athlete's BEST scored result for one test, with optional filters.
 // Ranked by percentile (fair across age groups and genders), then by score.
+// limit = Infinity returns everyone (used by analytics).
 async function getLeaderboard({ testType, ageGroup, gender, region, limit = 50 }) {
   const results = readAll("results").filter(
     (r) =>
@@ -146,6 +156,7 @@ async function getLeaderboard({ testType, ageGroup, gender, region, limit = 50 }
       rank: i + 1,
       athleteId: r.athleteId,
       name: athletes.get(r.athleteId)?.name || "Unknown",
+      isDemo: Boolean(athletes.get(r.athleteId)?.isDemo),
       age: r.age,
       gender: r.gender,
       ageGroup: r.ageGroup,
@@ -187,6 +198,6 @@ async function removeFromShortlist(id) {
 module.exports = {
   createAthlete, getAthlete, listAthletes, updateAthlete,
   createJob, getJob, updateJob, listUnfinishedJobs,
-  createResult, getResult, listResultsByAthlete, getLeaderboard,
+  createResult, getResult, listResultsByAthlete, countResults, getLeaderboard,
   addToShortlist, findShortlistEntry, listShortlist, removeFromShortlist,
 };

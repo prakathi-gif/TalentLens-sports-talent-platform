@@ -7,7 +7,8 @@ const { queueSize } = require("./queue/jobQueue");
 const athletesRouter = require("./routes/athletes");
 const uploadsRouter = require("./routes/uploads");
 const { jobsRouter, resultsRouter } = require("./routes/jobsAndResults");
-const { leaderboardRouter, shortlistRouter } = require("./routes/coach");
+const { leaderboardRouter, shortlistRouter, analyticsRouter } = require("./routes/coach");
+const benchmarks = require("./data/benchmarks.json");
 const { errorHandler, notFound } = require("./middleware/errorHandler");
 
 const app = express();
@@ -30,6 +31,7 @@ app.get("/api/health", async (req, res) => {
 });
 
 app.get("/api/tests", (req, res) => res.json(config.tests));
+app.get("/api/age-groups", (req, res) => res.json(benchmarks.ageGroups));
 
 app.use("/api/athletes", athletesRouter);
 app.use("/api/uploads", uploadsRouter);
@@ -37,6 +39,7 @@ app.use("/api/jobs", jobsRouter);
 app.use("/api/results", resultsRouter);
 app.use("/api/leaderboard", leaderboardRouter);
 app.use("/api/shortlist", shortlistRouter);
+app.use("/api/analytics", analyticsRouter);
 
 app.use(notFound);
 app.use(errorHandler);

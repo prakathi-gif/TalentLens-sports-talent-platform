@@ -3,6 +3,7 @@ const express = require("express");
 const db = require("../data");
 const AppError = require("../utils/AppError");
 const { validateAthlete, validateTestType } = require("../utils/validation");
+const { getBadges } = require("../services/badges");
 
 const router = express.Router();
 
@@ -41,6 +42,12 @@ router.get("/:id/results", async (req, res) => {
   await getAthleteOr404(req.params.id);
   const testType = req.query.testType ? validateTestType(req.query.testType) : undefined;
   res.json(await db.listResultsByAthlete(req.params.id, testType));
+});
+
+// Badges (earned and locked)
+router.get("/:id/badges", async (req, res) => {
+  await getAthleteOr404(req.params.id);
+  res.json(getBadges(await db.listResultsByAthlete(req.params.id)));
 });
 
 module.exports = router;

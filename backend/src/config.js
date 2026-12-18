@@ -4,7 +4,8 @@ require("dotenv").config({ quiet: true });
 const path = require("path");
 
 const ROOT = path.join(__dirname, "..");
-const STORAGE_DIR = path.join(ROOT, "storage");
+// Where videos and JSON data are kept. STORAGE_DIR lets tests use a separate folder.
+const STORAGE_DIR = process.env.STORAGE_DIR ? path.resolve(process.env.STORAGE_DIR) : path.join(ROOT, "storage");
 
 module.exports = {
   port: Number(process.env.PORT || 5000),

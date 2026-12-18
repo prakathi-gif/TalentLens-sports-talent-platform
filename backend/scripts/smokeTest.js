@@ -152,6 +152,22 @@ async function main() {
   r = await api("GET", "/api/leaderboard");
   check(r.status === 400 && r.body.error === "invalid_test_type", "GET /api/leaderboard requires testType");
 
+  // --- badges + analytics (Stage 6) ---
+  r = await api("GET", `/api/athletes/${athlete.id}/badges`);
+  const firstTest = r.body.find((b) => b.id === "first_test");
+  check(r.status === 200 && r.body.length === 6 && firstTest.earned, "GET /api/athletes/:id/badges: 'First Test' earned");
+
+  r = await api("GET", "/api/age-groups");
+  check(r.status === 200 && r.body.some((g) => g.id === "14-17"), "GET /api/age-groups lists the age groups");
+
+  r = await api("GET", "/api/analytics?testType=situp&gender=female&ageGroup=14-17");
+  check(
+    r.status === 200 && r.body.summary.athletesTested >= 1 && r.body.byRegion.some((g) => g.region === "Tamil Nadu") && r.body.distribution.length > 0,
+    "GET /api/analytics returns summary, regions and distribution"
+  );
+  r = await api("GET", "/api/analytics?testType=situp&gender=robot");
+  check(r.status === 400 && r.body.error === "invalid_gender", "GET /api/analytics rejects a bad gender");
+
   // --- shortlist ---
   r = await api("POST", "/api/shortlist", { coachId: "smoke-coach", athleteId: athlete.id, note: "Strong core" });
   check(r.status === 201, "POST /api/shortlist adds the athlete");
