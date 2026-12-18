@@ -1,0 +1,95 @@
+// All calls to the Express backend go through this file.
+export const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
+
+// The backend returns { error, message, details? } on failure. We turn that into an Error.
+export class ApiError extends Error {
+  constructor(status, body) {
+    super(body?.message || `Request failed (HTTP ${status})`);
+    this.status = status;
+    this.code = body?.error;
+    this.details = body?.details || [];
+  }
+}
+
+async function request(method, path, body) {
+  let response;
+  try {
+    response = await fetch(API_URL + path, {
+      method,
+      headers: body ? { "Content-Type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new ApiError(0, { message: "Cannot reach the server. Is the backend running?" });
+  }
+  const text = await response.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!response.ok) throw new ApiError(response.status, data);
+  return data;
+}
+
+// Videos come back as "/media/..." paths; turn them into full URLs.
+export function mediaUrl(path) {
+  if (!path) return null;
+  return path.startsWith("http") ? path : API_URL + path;
+}
+
+export const api = {
+  getTests: () => request("GET", "/api/tests"),
+
+  listAthletes: () => request("GET", "/api/athletes"),
+  getAthlete: (id) => request("GET", `/api/athletes/${id}`),
+  createAthlete: (data) => request("POST", "/api/athletes", data),
+  updateAthlete: (id, data) => request("PUT", `/api/athletes/${id}`, data),
+  getHistory: (id) => request("GET", `/api/athletes/${id}/results`),
+
+  getBadges: (id) => request("GET", `/api/athletes/${id}/badges`),
+
+  getJob: (id) => request("GET", `/api/jobs/${id}`),
+  getResult: (id) => request("GET", `/api/results/${id}`),
+
+  // Coach
+  getAgeGroups: () => request("GET", "/api/age-groups"),
+  getLeaderboard: (filters) => request("GET", `/api/leaderboard?${toQuery(filters)}`),
+  getAnalytics: (filters) => request("GET", `/api/analytics?${toQuery(filters)}`),
+  listShortlist: (coachId) => request("GET", `/api/shortlist?${toQuery({ coachId })}`),
+  addToShortlist: (data) => request("POST", "/api/shortlist", data),
+  removeFromShortlist: (id) => request("DELETE", `/api/shortlist/${id}`),
+};
+
+// { testType: "situp", gender: "" } -> "testType=situp" (empty values are left out)
+function toQuery(params) {
+  return new URLSearchParams(Object.entries(params).filter(([, v]) => v !== "" && v !== undefined && v !== null)).toString();
+}
+
+/**
+ * Upload a video. Uses XMLHttpRequest (not fetch) because only XHR reports
+ * upload progress, which matters for big videos on slow mobile connections.
+ * onProgress(percent) is called while uploading. Resolves to { jobId, status, position }.
+ */
+export function uploadVideo({ file, fileName, athleteId, testType, onProgress }) {
+  return new Promise((resolve, reject) => {
+    const form = new FormData();
+    form.append("athleteId", athleteId);
+    form.append("testType", testType);
+    form.append("video", file, fileName);
+
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${API_URL}/api/uploads`);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onload = () => {
+      let data = null;
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {
+        /* not JSON */
+      }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+      else reject(new ApiError(xhr.status, data));
+    };
+    xhr.onerror = () => reject(new ApiError(0, { message: "Upload failed. Check your connection and try again." }));
+    xhr.send(form);
+  });
+}

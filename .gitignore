@@ -24,3 +24,6 @@ backend/storage/
 
 # Personal learning notes (kept local only)
 PROJECT_NOTES.md
+
+# Frontend build output
+frontend/dist/
