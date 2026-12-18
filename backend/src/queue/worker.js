@@ -1,81 +1,116 @@
-// Processes one job: send the video to the CV service, save the result, notify the browser.
+// The worker: takes jobs from the BullMQ queue and processes them:
+// send the video to the CV service, save the result, update the job in MongoDB.
+// It can run inside the API server or as its own process (src/worker.js).
+//
+// Live updates: the worker only updates MongoDB. The API server hears BullMQ's
+// queue events (see watchQueueEvents) and sends the new job status to the browser.
+const fs = require("fs");
 const path = require("path");
+const { Worker, UnrecoverableError } = require("bullmq");
 const config = require("../config");
 const db = require("../data");
-const { emitJobEvent } = require("../socket");
+const logger = require("../utils/logger");
+const { bullConnection } = require("../redis");
 const cvClient = require("../services/cvClient");
 const { getAgeGroup, calculatePercentile } = require("../services/scoring");
 
-async function processJob(jobId) {
-  let job = await db.getJob(jobId);
-  if (!job) return;
+async function analyse(job, athlete) {
+  // 1. Send the video to the CV service
+  const videoPath = path.join(config.uploadsDir, job.videoFile);
+  if (!fs.existsSync(videoPath)) {
+    throw Object.assign(new Error("The uploaded video file is missing."), { retryable: false });
+  }
+  const cv = await cvClient.analyzeVideo(videoPath, job.testType);
+
+  // 2. Copy the annotated video from the CV service into our own storage
+  let annotatedVideoUrl = null;
+  if (cv.annotated_video_url) {
+    const fileName = `${job.id}.mp4`;
+    await cvClient.downloadFile(cv.annotated_video_url, path.join(config.annotatedDir, fileName));
+    annotatedVideoUrl = `/media/annotated/${fileName}`;
+  }
+
+  // 3. Score it (only if the video passed the quality check)
+  const scored = cv.status === "ok";
+  const score = scored ? (config.scoreMetric === "totalReps" ? cv.rep_count : cv.good_rep_count) : null;
+  const ageGroup = getAgeGroup(athlete.age);
+  const percentile = scored ? calculatePercentile(job.testType, athlete.gender, ageGroup, score) : null;
+
+  // 4. Save the result. Age, gender and region are copied in, so the
+  //    leaderboard shows the athlete's details at the time of the test.
+  return db.createResult({
+    jobId: job.id,
+    athleteId: athlete.id,
+    testType: job.testType,
+    status: cv.status,                                 // "ok" or "rejected"
+    message: scored ? null : cv.quality.message,       // "Please re-record because ..."
+    repCount: cv.rep_count,
+    goodRepCount: cv.good_rep_count,
+    score,
+    scoreMetric: config.scoreMetric,
+    percentile,
+    age: athlete.age,
+    ageGroup,
+    gender: athlete.gender,
+    region: athlete.region,
+    reps: cv.reps.map((r) => ({
+      rep: r.rep,
+      startTimeS: r.start_time_s,
+      endTimeS: r.end_time_s,
+      minAngle: r.min_angle,
+      goodForm: r.good_form,
+      feedback: r.feedback,
+    })),
+    summaryFeedback: cv.summary_feedback.map((f) => ({ message: f.message, repsAffected: f.reps_affected })),
+    quality: { passed: cv.quality.passed, reasons: cv.quality.reasons, stats: cv.quality.stats },
+    originalVideoUrl: `/media/uploads/${job.videoFile}`,
+    annotatedVideoUrl,
+  });
+}
+
+// BullMQ calls this for every job. Throwing an error = "this try failed".
+async function processJob(bullJob) {
+  const { jobId } = bullJob.data;
+  const attempt = bullJob.attemptsMade + 1; // 1, 2 or 3
+  const job = await db.getJob(jobId);
+  if (!job) return; // deleted in the meantime
 
   try {
-    // 1. Mark as processing
-    job = await db.updateJob(jobId, { status: "processing", startedAt: new Date().toISOString() });
-    emitJobEvent(job);
-    console.log(`[worker] job ${jobId}: processing ${job.testType}`);
+    await db.updateJob(jobId, { status: "processing", attempts: attempt, startedAt: new Date() });
+    await bullJob.updateProgress(0); // tells the API server -> Socket.io "job:processing"
+    logger.info("Job processing", { jobId, testType: job.testType, attempt });
 
-    // 2. Send the video to the CV service
     const athlete = await db.getAthlete(job.athleteId);
-    if (!athlete) throw new Error("The athlete for this job no longer exists.");
-    const videoPath = path.join(config.uploadsDir, job.videoFile);
-    const cv = await cvClient.analyzeVideo(videoPath, job.testType);
+    if (!athlete) throw Object.assign(new Error("The athlete for this job no longer exists."), { retryable: false });
 
-    // 3. Copy the annotated video from the CV service into our own storage
-    let annotatedVideoUrl = null;
-    if (cv.annotated_video_url) {
-      const fileName = `${job.id}.mp4`;
-      await cvClient.downloadFile(cv.annotated_video_url, path.join(config.annotatedDir, fileName));
-      annotatedVideoUrl = `/media/annotated/${fileName}`;
-    }
-
-    // 4. Score it (only if the video passed the quality check)
-    const scored = cv.status === "ok";
-    const score = scored ? (config.scoreMetric === "totalReps" ? cv.rep_count : cv.good_rep_count) : null;
-    const ageGroup = getAgeGroup(athlete.age);
-    const percentile = scored ? calculatePercentile(job.testType, athlete.gender, ageGroup, score) : null;
-
-    // 5. Save the result. Age, gender and region are copied in, so the
-    //    leaderboard shows the athlete's details at the time of the test.
-    const result = await db.createResult({
-      jobId: job.id,
-      athleteId: athlete.id,
-      testType: job.testType,
-      status: cv.status,                                 // "ok" or "rejected"
-      message: scored ? null : cv.quality.message,       // "Please re-record because ..."
-      repCount: cv.rep_count,
-      goodRepCount: cv.good_rep_count,
-      score,
-      scoreMetric: config.scoreMetric,
-      percentile,
-      age: athlete.age,
-      ageGroup,
-      gender: athlete.gender,
-      region: athlete.region,
-      reps: cv.reps.map((r) => ({
-        rep: r.rep,
-        startTimeS: r.start_time_s,
-        endTimeS: r.end_time_s,
-        minAngle: r.min_angle,
-        goodForm: r.good_form,
-        feedback: r.feedback,
-      })),
-      summaryFeedback: cv.summary_feedback.map((f) => ({ message: f.message, repsAffected: f.reps_affected })),
-      quality: { passed: cv.quality.passed, reasons: cv.quality.reasons, stats: cv.quality.stats },
-      originalVideoUrl: `/media/uploads/${job.videoFile}`,
-      annotatedVideoUrl,
-    });
-
-    // 6. Mark the job as done and tell the browser
-    job = await db.updateJob(jobId, { status: "done", resultId: result.id, finishedAt: new Date().toISOString() });
-    emitJobEvent(job, { resultStatus: result.status });
-    console.log(`[worker] job ${jobId}: done (${result.status}, score ${score}, percentile ${percentile})`);
+    const result = await analyse(job, athlete);
+    await db.updateJob(jobId, { status: "done", resultId: result.id, lastError: null, finishedAt: new Date() });
+    logger.info("Job done", { jobId, result: result.status, score: result.score, percentile: result.percentile });
   } catch (err) {
-    job = await db.updateJob(jobId, { status: "failed", error: err.message, finishedAt: new Date().toISOString() });
-    emitJobEvent(job);
-    console.error(`[worker] job ${jobId}: failed - ${err.message}`);
+    // Some problems won't go away by trying again (e.g. a broken video): stop at once.
+    const permanent = err.retryable === false;
+    const willRetry = !permanent && attempt < bullJob.opts.attempts;
+
+    if (willRetry) {
+      await db.updateJob(jobId, { status: "queued", lastError: err.message });
+      logger.warn("Job failed, will retry", { jobId, attempt, error: err.message });
+    } else {
+      await db.updateJob(jobId, { status: "failed", error: err.message, lastError: err.message, finishedAt: new Date() });
+      logger.error("Job failed", { jobId, attempt, error: err.message });
+    }
+    // UnrecoverableError tells BullMQ not to retry.
+    throw permanent ? new UnrecoverableError(err.message) : err;
   }
 }
 
-module.exports = { processJob };
+function startWorker() {
+  const worker = new Worker(config.queue.name, processJob, {
+    connection: bullConnection,
+    concurrency: config.queue.concurrency,
+  });
+  worker.on("error", (err) => logger.error("Worker error", { err }));
+  logger.info("Worker started", { queue: config.queue.name, concurrency: config.queue.concurrency });
+  return worker;
+}
+
+module.exports = { startWorker, processJob };

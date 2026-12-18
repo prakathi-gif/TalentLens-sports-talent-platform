@@ -30,6 +30,34 @@ module.exports = {
     coachInviteCode: process.env.COACH_INVITE_CODE || "",
   },
 
+  // Redis (Stage 8): holds the job queue and the rate-limit counters.
+  redisUrl: process.env.REDIS_URL || "redis://127.0.0.1:6379",
+
+  // Job queue (BullMQ).
+  queue: {
+    name: "video-analysis",
+    attempts: 3,         // try a job up to 3 times if the CV service is down or crashes
+    backoffMs: 10000,    // wait 10 s before the 2nd try, 20 s before the 3rd ("exponential backoff")
+    concurrency: Number(process.env.WORKER_CONCURRENCY || 1), // videos analysed at the same time per worker
+    // true: the API server also processes jobs (simple, for development).
+    // false: run the worker as its own process with `npm run worker` (Docker Compose does this).
+    runWorkerInApi: process.env.RUN_WORKER_IN_API !== "false",
+  },
+
+  // Rate limits: how many requests one user/computer may make in a time window.
+  rateLimits: {
+    apiPer15Min: Number(process.env.RATE_LIMIT_API || 1000),          // all /api requests, per IP address
+    failedLoginsPer15Min: Number(process.env.RATE_LIMIT_AUTH || 10),  // failed log-ins/sign-ups, per IP + email
+    uploadsPerHour: Number(process.env.RATE_LIMIT_UPLOADS || 20),     // video uploads, per athlete
+  },
+
+  // Behind a proxy (Render, nginx...) set TRUST_PROXY=1 so the real visitor IP is used.
+  trustProxy: Number(process.env.TRUST_PROXY || 0),
+
+  // Logging: LOG_LEVEL = debug | info | warn | error.  LOG_FORMAT = pretty (readable) | json (for servers).
+  logLevel: process.env.LOG_LEVEL || "info",
+  logFormat: process.env.LOG_FORMAT || (process.env.NODE_ENV === "production" ? "json" : "pretty"),
+
   // Local storage folders.
   storageDir: STORAGE_DIR,
   uploadsDir: path.join(STORAGE_DIR, "uploads"),     // original videos

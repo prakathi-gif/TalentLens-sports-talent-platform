@@ -1,7 +1,16 @@
 // Talks to the Python CV service (FastAPI, Stage 3) using Node's built-in fetch.
+//
+// Every error says whether trying again could help (err.retryable), so the
+// queue knows whether to retry the job:
+//   retryable: CV service down or restarting, server error (HTTP 5xx), download problem
+//   not retryable: the video itself is bad (HTTP 4xx), or analysis took too long
 const fs = require("fs");
 const path = require("path");
 const config = require("../config");
+
+function cvError(message, retryable) {
+  return Object.assign(new Error(message), { retryable });
+}
 
 // Send a video to POST /analyze and return the JSON result.
 async function analyzeVideo(videoPath, testType) {
@@ -17,22 +26,27 @@ async function analyzeVideo(videoPath, testType) {
       signal: AbortSignal.timeout(config.cvTimeoutMs),
     });
   } catch (err) {
-    if (err.name === "TimeoutError") throw new Error("The CV service took too long to analyse the video.");
-    throw new Error(`Could not reach the CV service at ${config.cvServiceUrl}. Is it running?`);
+    if (err.name === "TimeoutError") throw cvError("The CV service took too long to analyse the video.", false);
+    throw cvError(`Could not reach the CV service at ${config.cvServiceUrl}. Is it running?`, true);
   }
 
   const body = await response.json().catch(() => null);
   if (!response.ok) {
     // The CV service returns { error, message } for bad videos.
-    throw new Error(body?.message || `CV service error (HTTP ${response.status}).`);
+    throw cvError(body?.message || `CV service error (HTTP ${response.status}).`, response.status >= 500);
   }
   return body;
 }
 
 // Download a file (the annotated video) from the CV service and save it locally.
 async function downloadFile(url, destinationPath) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(config.cvTimeoutMs) });
-  if (!response.ok) throw new Error(`Could not download annotated video (HTTP ${response.status}).`);
+  let response;
+  try {
+    response = await fetch(url, { signal: AbortSignal.timeout(config.cvTimeoutMs) });
+  } catch {
+    throw cvError("Could not download the annotated video from the CV service.", true);
+  }
+  if (!response.ok) throw cvError(`Could not download annotated video (HTTP ${response.status}).`, true);
   fs.mkdirSync(path.dirname(destinationPath), { recursive: true });
   await fs.promises.writeFile(destinationPath, Buffer.from(await response.arrayBuffer()));
 }

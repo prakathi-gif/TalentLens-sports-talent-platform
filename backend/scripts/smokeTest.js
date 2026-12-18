@@ -1,4 +1,4 @@
-// End-to-end check of the backend. Needs MongoDB, the CV service (python main.py)
+// End-to-end check of the backend. Needs MongoDB, Redis, the CV service (python main.py)
 // and the backend (npm run dev) running.
 // Run:  npm run smoke
 // It signs up test users, creates an athlete, uploads two sample videos and checks
@@ -33,7 +33,7 @@ async function api(method, url, body, token) {
   }
   const res = await fetch(BASE + url, options);
   const text = await res.text();
-  return { status: res.status, body: text ? JSON.parse(text) : null };
+  return { status: res.status, body: text ? JSON.parse(text) : null, headers: res.headers };
 }
 
 async function uploadForm(file, testType, token) {
@@ -89,10 +89,15 @@ async function main() {
   if (r.body?.cvService?.status !== "ok") {
     throw new Error("Backend is running, but the CV service is not reachable. Start it with: python main.py (in cv-service)");
   }
-  check(r.status === 200 && r.body.database === "connected", "GET /api/health (backend + MongoDB + CV service running)");
+  check(r.status === 200 && r.body.database === "connected" && r.body.redis === "connected",
+    "GET /api/health (backend + MongoDB + Redis + CV service running)");
 
   r = await api("GET", "/api/tests");
   check(r.status === 200 && r.body.length === 3, "GET /api/tests returns 3 tests (no login needed)");
+  check(r.headers.get("ratelimit-policy") && r.headers.get("x-request-id"), "responses have RateLimit + X-Request-Id headers");
+
+  r = await api("GET", "/api/nothing-here");
+  check(r.status === 404 && r.body.requestId === r.headers.get("x-request-id"), "error responses include the request id");
 
   // --- sign up + log in ---
   r = await api("POST", "/api/auth/register", { name: "", email: "not-an-email", password: "short", role: "admin" });
@@ -123,6 +128,17 @@ async function main() {
 
   r = await api("GET", "/api/auth/me", null, athleteToken);
   check(r.status === 200 && r.body.user.email === athleteEmail, "GET /api/auth/me with the token");
+
+  // Rate limit: too many wrong passwords for one account -> 429 (other accounts are not affected).
+  const target = `rate-limit-test.${RUN}@example.com`;
+  for (let i = 0; i < config.rateLimits.failedLoginsPer15Min; i++) {
+    await api("POST", "/api/auth/login", { email: target, password: "wrong-password" });
+  }
+  r = await api("POST", "/api/auth/login", { email: target, password: "wrong-password" });
+  check(r.status === 429 && r.body.error === "too_many_requests",
+    `after ${config.rateLimits.failedLoginsPer15Min} failed log-ins the next one gets 429 Too Many Requests`);
+  r = await api("POST", "/api/auth/login", { email: athleteEmail, password: "smoke-pass-123" });
+  check(r.status === 200, "...while a different account can still log in");
   r = await api("GET", "/api/auth/me");
   check(r.status === 401 && r.body.error === "not_logged_in", "GET /api/auth/me without a token -> 401");
   r = await api("GET", "/api/auth/me", null, athleteToken.slice(0, -2) + "xx");

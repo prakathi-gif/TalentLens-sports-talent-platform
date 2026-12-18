@@ -7,13 +7,14 @@ const AppError = require("../utils/AppError");
 const { uploadVideo } = require("../middleware/upload");
 const { validateTestType } = require("../utils/validation");
 const { requireAuth, requireRole } = require("../middleware/auth");
+const { uploadLimiter } = require("../middleware/rateLimits");
 const { addJob } = require("../queue/jobQueue");
 const { emitJobEvent } = require("../socket");
 
 const router = express.Router();
 
 // Check the login BEFORE multer saves the file, so strangers can't fill the disk.
-router.post("/", requireAuth, requireRole("athlete"), uploadVideo, async (req, res) => {
+router.post("/", requireAuth, requireRole("athlete"), uploadLimiter, uploadVideo, async (req, res) => {
   try {
     if (!req.file) throw new AppError(400, "missing_video", "Please attach a video in the 'video' field.");
     if (req.file.size === 0) throw new AppError(400, "empty_file", "The uploaded video is empty.");
@@ -33,7 +34,14 @@ router.post("/", requireAuth, requireRole("athlete"), uploadVideo, async (req, r
       error: null,
     });
 
-    const position = addJob(job.id);
+    let position;
+    try {
+      position = await addJob(job.id);
+    } catch {
+      // Redis (the queue) is down: don't leave a job that can never run.
+      await db.updateJob(job.id, { status: "failed", error: "The job queue is not available." });
+      throw new AppError(503, "queue_unavailable", "The server is busy right now. Please try again in a minute.");
+    }
     emitJobEvent(job, { position });
 
     // 202 Accepted = "got it, processing in the background"

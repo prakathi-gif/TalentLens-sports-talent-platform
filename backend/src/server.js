@@ -1,45 +1,56 @@
-// Connects to MongoDB, starts the HTTP server + Socket.io, and re-queues any jobs left unfinished last time.
+// Starts the API: connects to MongoDB + Redis, starts the HTTP server + Socket.io,
+// and (unless RUN_WORKER_IN_API=false) a queue worker in the same process.
 const http = require("http");
 const config = require("./config");
 const app = require("./app");
 const db = require("./data");
-const { initSocket } = require("./socket");
-const { addJob } = require("./queue/jobQueue");
+const logger = require("./utils/logger");
+const { redis } = require("./redis");
+const { connectServices, handleShutdown } = require("./lifecycle");
+const { initSocket, emitJobUpdate } = require("./socket");
+const { queue, addJob, watchQueueEvents } = require("./queue/jobQueue");
+const { startWorker } = require("./queue/worker");
 
-const server = http.createServer(app);
-initSocket(server);
-
+// Jobs stay in Redis across restarts, so normally there is nothing to do here.
+// This only matters if Redis lost its data: then MongoDB still knows about
+// unfinished jobs and we put them back. (Adding a job that already exists does nothing.)
 async function requeueUnfinishedJobs() {
-  // The in-memory queue is empty after a restart, so pick up jobs that never finished.
   const jobs = await db.listUnfinishedJobs();
-  for (const job of jobs) {
-    await db.updateJob(job.id, { status: "queued" });
-    addJob(job.id);
-  }
-  if (jobs.length) console.log(`Re-queued ${jobs.length} unfinished job(s).`);
+  for (const job of jobs) await addJob(job.id);
+  if (jobs.length) logger.info("Checked unfinished jobs are in the queue", { count: jobs.length });
 }
 
 async function start() {
   if (!config.auth.jwtSecret) {
-    console.error("JWT_SECRET is not set. Copy backend\\.env.example to backend\\.env and set it (see the comment there).");
+    logger.error("JWT_SECRET is not set. Copy backend\\.env.example to backend\\.env and set it (see the comment there).");
     process.exit(1);
   }
+  await connectServices();
 
-  try {
-    await db.connect();
-  } catch (err) {
-    // Hide the password if the address has one (Atlas: mongodb+srv://user:password@...)
-    const safeUri = config.mongoUri.replace(/\/\/[^@/]+@/, "//***@");
-    console.error(`Cannot connect to MongoDB at ${safeUri}. Is MongoDB running?`);
-    console.error(`(${err.message})`);
-    process.exit(1);
-  }
-  console.log("Connected to MongoDB");
+  const server = http.createServer(app);
+  const io = initSocket(server);
+  const worker = config.queue.runWorkerInApi ? startWorker() : null;
+
+  // Whenever any worker changes a job, send the new status to the browser.
+  const queueEvents = watchQueueEvents((jobId) =>
+    emitJobUpdate(jobId).catch((err) => logger.error("Could not send job update", { jobId, err }))
+  );
 
   server.listen(config.port, async () => {
-    console.log(`TalentLens backend running on http://localhost:${config.port}`);
-    console.log(`CV service expected at ${config.cvServiceUrl}`);
+    logger.info(`TalentLens backend running on http://localhost:${config.port}`);
+    logger.info(`CV service expected at ${config.cvServiceUrl}`);
+    if (!worker) logger.info("No worker in this process (RUN_WORKER_IN_API=false): run `npm run worker` too.");
     await requeueUnfinishedJobs();
+  });
+
+  handleShutdown(async () => {
+    await new Promise((resolve) => io.close(() => resolve())); // closes Socket.io AND the HTTP server
+    if (worker) await worker.close(); // waits for the current job to finish
+    await queueEvents.close();
+    await queue.close();
+    await db.disconnect();
+    redis.disconnect();
+    logger.info("Stopped cleanly");
   });
 }
 

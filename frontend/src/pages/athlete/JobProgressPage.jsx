@@ -88,6 +88,14 @@ export default function JobProgressPage() {
           })}
         </ol>
 
+        {/* The backend retries a failed analysis automatically (e.g. if the AI service restarted). */}
+        {status !== "done" && status !== "failed" && job?.lastError && job.attempts >= 1 && (
+          <p className="mt-5 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+            ⚠ The last try didn't work ({job.lastError}). Trying again automatically
+            {status === "processing" ? ` (try ${job.attempts})` : ` (try ${job.attempts + 1})`}...
+          </p>
+        )}
+
         {status !== "done" && status !== "failed" && <p className="mt-5 text-xs text-slate-400">Elapsed: {seconds}s</p>}
 
         {status === "failed" && (

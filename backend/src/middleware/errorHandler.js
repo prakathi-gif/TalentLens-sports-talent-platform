@@ -1,38 +1,48 @@
-// Turns any error into a JSON response: { "error": "<code>", "message": "...", "details"?: [...] }
+// Central error handling: EVERY error from any route ends up here and becomes the same JSON shape:
+//   { "error": "<code>", "message": "<readable text>", "details"?: [...], "requestId": "..." }
+// Routes just `throw new AppError(...)` (or let an unexpected error happen); Express 5
+// sends errors from async routes here automatically.
 const multer = require("multer");
 const config = require("../config");
 const AppError = require("../utils/AppError");
+const logger = require("../utils/logger");
 
-// eslint-disable-next-line no-unused-vars
-function errorHandler(err, req, res, next) {
-  if (err instanceof AppError) {
-    return res.status(err.status).json({ error: err.code, message: err.message, details: err.details });
-  }
+// Turn any kind of error into { status, code, message, details }.
+function describe(err) {
+  if (err instanceof AppError) return { status: err.status, code: err.code, message: err.message, details: err.details };
 
   if (err instanceof multer.MulterError) {
     if (err.code === "LIMIT_FILE_SIZE") {
-      return res.status(413).json({ error: "file_too_large", message: `Video is larger than ${config.maxUploadMb} MB.` });
+      return { status: 413, code: "file_too_large", message: `Video is larger than ${config.maxUploadMb} MB.` };
     }
-    return res.status(400).json({ error: "invalid_upload", message: err.message });
+    return { status: 400, code: "invalid_upload", message: err.message };
   }
 
   // MongoDB unique index broken, e.g. two sign-ups with the same email at the same moment
-  if (err.code === 11000) {
-    return res.status(409).json({ error: "duplicate", message: "This already exists." });
-  }
+  if (err.code === 11000) return { status: 409, code: "duplicate", message: "This already exists." };
 
   // Invalid JSON in the request body
-  if (err.type === "entity.parse.failed") {
-    return res.status(400).json({ error: "invalid_json", message: "Request body is not valid JSON." });
-  }
+  if (err.type === "entity.parse.failed") return { status: 400, code: "invalid_json", message: "Request body is not valid JSON." };
+  if (err.type === "entity.too.large") return { status: 413, code: "body_too_large", message: "Request body is too large." };
 
-  console.error("[error]", req.method, req.originalUrl, err);
-  res.status(500).json({ error: "internal_error", message: "Something went wrong on the server." });
+  // Anything else is a bug or an outage. Don't show its details to the user.
+  return { status: 500, code: "internal_error", message: "Something went wrong on the server." };
+}
+
+// eslint-disable-next-line no-unused-vars
+function errorHandler(err, req, res, next) {
+  const { status, code, message, details } = describe(err);
+
+  // Unexpected errors are logged with their full stack trace (the request logger
+  // already logs one line for every request, including 4xx ones).
+  if (status >= 500) logger.error("Request failed", { requestId: req.id, method: req.method, url: req.originalUrl, err });
+
+  res.status(status).json({ error: code, message, details, requestId: req.id });
 }
 
 // For URLs that don't match any route.
 function notFound(req, res) {
-  res.status(404).json({ error: "not_found", message: `No route for ${req.method} ${req.originalUrl}` });
+  res.status(404).json({ error: "not_found", message: `No route for ${req.method} ${req.originalUrl}`, requestId: req.id });
 }
 
 module.exports = { errorHandler, notFound };

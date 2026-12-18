@@ -7,12 +7,14 @@ const config = require("../config");
 const db = require("../data");
 const AppError = require("../utils/AppError");
 const { requireAuth } = require("../middleware/auth");
+const { authLimiter } = require("../middleware/rateLimits");
 const { validateRegistration, validateLogin } = require("../utils/validation");
 const { hashPassword, checkPassword, createToken, publicUser } = require("../services/auth");
 
 const router = express.Router();
 
-router.post("/register", async (req, res) => {
+// authLimiter: too many FAILED attempts -> 429 for 15 minutes.
+router.post("/register", authLimiter, async (req, res) => {
   const { name, email, password, role, inviteCode } = validateRegistration(req.body || {});
 
   // Coaches can see every athlete's data, so coach sign-up needs the invite code.
@@ -33,7 +35,7 @@ router.post("/register", async (req, res) => {
   res.status(201).json({ token: createToken(user), user: publicUser(user) });
 });
 
-router.post("/login", async (req, res) => {
+router.post("/login", authLimiter, async (req, res) => {
   const { email, password } = validateLogin(req.body || {});
   const user = await db.getUserByEmail(email);
 

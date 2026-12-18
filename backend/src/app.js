@@ -12,18 +12,17 @@ const { jobsRouter, resultsRouter } = require("./routes/jobsAndResults");
 const { leaderboardRouter, shortlistRouter, analyticsRouter } = require("./routes/coach");
 const benchmarks = require("./data/benchmarks.json");
 const { errorHandler, notFound } = require("./middleware/errorHandler");
+const { requestLogger } = require("./middleware/requestLogger");
+const { apiLimiter } = require("./middleware/rateLimits");
+const { isRedisReady } = require("./redis");
 
 const app = express();
+app.set("trust proxy", config.trustProxy); // so req.ip is the visitor, not the proxy (see config)
 
-app.use(cors({ origin: config.corsOrigin }));
+app.use(requestLogger); // first, so every request (even failed ones) is logged with an id
+app.use(cors({ origin: config.corsOrigin, exposedHeaders: ["X-Request-Id", "RateLimit", "RateLimit-Policy"] }));
 app.use(express.json({ limit: "100kb" }));
-
-// Simple request log: "POST /api/uploads 202 35ms"
-app.use((req, res, next) => {
-  const start = Date.now();
-  res.on("finish", () => console.log(`${req.method} ${req.originalUrl} ${res.statusCode} ${Date.now() - start}ms`));
-  next();
-});
+app.use("/api", apiLimiter);
 
 // Annotated videos, e.g. /media/annotated/<jobId>.mp4. (Original uploads are NOT served.)
 // A <video> tag can't send a login token, so these are public to anyone who knows the
@@ -31,7 +30,14 @@ app.use((req, res, next) => {
 app.use("/media/annotated", express.static(config.annotatedDir));
 
 app.get("/api/health", async (req, res) => {
-  res.json({ status: "ok", database: db.isConnected() ? "connected" : "disconnected", queueSize: queueSize(), cvService: await cvClient.checkHealth() });
+  const redisOk = isRedisReady();
+  res.json({
+    status: "ok",
+    database: db.isConnected() ? "connected" : "disconnected",
+    redis: redisOk ? "connected" : "disconnected",
+    queueSize: redisOk ? await queueSize() : null,
+    cvService: await cvClient.checkHealth(),
+  });
 });
 
 app.get("/api/tests", (req, res) => res.json(config.tests));

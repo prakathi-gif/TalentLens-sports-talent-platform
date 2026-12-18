@@ -58,7 +58,9 @@ const jobSchema = new Schema(
     sizeBytes: Number,
     status: { type: String, enum: ["queued", "processing", "done", "failed"], default: "queued" },
     resultId: { type: String, default: null },
-    error: { type: String, default: null },
+    error: { type: String, default: null },     // why it failed (final)
+    attempts: { type: Number, default: 0 },      // how many tries so far (Stage 8 retries)
+    lastError: { type: String, default: null },  // the error of the last try, shown while retrying
     startedAt: Date,
     finishedAt: Date,
   },
