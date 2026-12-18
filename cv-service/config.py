@@ -25,6 +25,12 @@ POSE_MODEL_URL = (
 MIN_DETECTION_CONFIDENCE = 0.5
 MIN_TRACKING_CONFIDENCE = 0.5
 
+# A video's reported frame rate is only trusted inside this range. Browser
+# recordings often report nonsense (e.g. 1000 fps); then the real fps is
+# measured from the frame timestamps instead.
+MIN_VALID_FPS = 1
+MAX_VALID_FPS = 120
+
 # Look for up to this many people per frame (needed to detect "more than one person").
 MAX_PEOPLE_TO_DETECT = 2
 

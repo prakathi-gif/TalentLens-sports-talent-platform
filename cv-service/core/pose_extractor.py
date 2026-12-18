@@ -75,12 +75,19 @@ def extract_keypoints(video_path):
     if not cap.isOpened():
         raise ValueError(f"Could not open video: {video_path}")
 
-    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0  # some files report 0 fps
+    # Browser recordings (MediaRecorder .webm) often report a wrong frame rate,
+    # e.g. 1000 fps. If the reported value isn't believable, we measure the real
+    # frame rate from each frame's timestamp instead (see the end of this function).
+    reported_fps = cap.get(cv2.CAP_PROP_FPS)
+    fps_is_valid = config.MIN_VALID_FPS <= reported_fps <= config.MAX_VALID_FPS
+    fallback_fps = reported_fps if fps_is_valid else 30.0
+
     width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
     frames = []
     frame_index = 0
+    last_time_ms = -1
 
     with create_landmarker() as landmarker:
         while True:
@@ -92,8 +99,16 @@ def extract_keypoints(video_path):
             frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
             mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=frame_rgb)
 
-            # VIDEO mode needs a timestamp that always increases.
-            time_ms = int(frame_index * 1000 / fps)
+            # The frame's real timestamp from the file; if missing, work it out from the fps.
+            position_ms = cap.get(cv2.CAP_PROP_POS_MSEC)
+            if position_ms > 0 or frame_index == 0:
+                time_ms = int(round(position_ms))
+            else:
+                time_ms = int(frame_index * 1000 / fallback_fps)
+            # MediaPipe VIDEO mode needs timestamps that always increase.
+            time_ms = max(time_ms, last_time_ms + 1)
+            last_time_ms = time_ms
+
             result = landmarker.detect_for_video(mp_image, time_ms)
 
             people = result.pose_landmarks  # one list of 33 points per person found
@@ -115,4 +130,12 @@ def extract_keypoints(video_path):
             frame_index += 1
 
     cap.release()
+
+    fps = fallback_fps
+    if not fps_is_valid and len(frames) >= 2:
+        # Real average fps = number of frame gaps / time between first and last frame.
+        duration_s = (frames[-1]["time_ms"] - frames[0]["time_ms"]) / 1000
+        if duration_s > 0:
+            fps = (len(frames) - 1) / duration_s
+
     return {"fps": fps, "width": width, "height": height, "frames": frames}
