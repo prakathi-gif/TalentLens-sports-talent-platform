@@ -1,0 +1,47 @@
+// All pages and their URLs.
+import { Navigate, Route, Routes } from "react-router";
+import Layout from "./components/Layout";
+import RequireRole from "./components/RequireRole";
+import RoleSelectPage from "./pages/RoleSelectPage";
+import ProfilePage from "./pages/athlete/ProfilePage";
+import TestsPage from "./pages/athlete/TestsPage";
+import TakeTestPage from "./pages/athlete/TakeTestPage";
+import JobProgressPage from "./pages/athlete/JobProgressPage";
+import ResultPage from "./pages/athlete/ResultPage";
+import HistoryPage from "./pages/athlete/HistoryPage";
+import LeaderboardPage from "./pages/coach/LeaderboardPage";
+import AthleteDetailPage from "./pages/coach/AthleteDetailPage";
+import ShortlistPage from "./pages/coach/ShortlistPage";
+import AnalyticsPage from "./pages/coach/AnalyticsPage";
+
+export default function App() {
+  return (
+    <Routes>
+      <Route element={<Layout />}>
+        <Route path="/" element={<RoleSelectPage />} />
+
+        {/* Athlete pages */}
+        <Route element={<RequireRole role="athlete" />}>
+          <Route path="/athlete/profile" element={<ProfilePage />} />
+          <Route path="/athlete/tests" element={<TestsPage />} />
+          <Route path="/athlete/tests/:testId" element={<TakeTestPage />} />
+          <Route path="/athlete/jobs/:jobId" element={<JobProgressPage />} />
+          <Route path="/athlete/results/:resultId" element={<ResultPage />} />
+          <Route path="/athlete/history" element={<HistoryPage />} />
+        </Route>
+
+        {/* Coach pages */}
+        <Route element={<RequireRole role="coach" />}>
+          <Route path="/coach" element={<Navigate to="/coach/leaderboard" replace />} />
+          <Route path="/coach/leaderboard" element={<LeaderboardPage />} />
+          <Route path="/coach/athletes/:athleteId" element={<AthleteDetailPage />} />
+          <Route path="/coach/results/:resultId" element={<ResultPage viewer="coach" />} />
+          <Route path="/coach/shortlist" element={<ShortlistPage />} />
+          <Route path="/coach/analytics" element={<AnalyticsPage />} />
+        </Route>
+
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
+  );
+}
