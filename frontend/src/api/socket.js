@@ -1,12 +1,19 @@
 // One shared Socket.io connection for live job updates.
 import { io } from "socket.io-client";
-import { API_URL } from "./client";
+import { API_URL, getAuthToken } from "./client";
 
 let socket = null;
 
 function getSocket() {
-  if (!socket) socket = io(API_URL, { transports: ["websocket", "polling"] });
+  // auth as a function: it's read again on every (re)connect, so it always has the current token.
+  if (!socket) socket = io(API_URL, { transports: ["websocket", "polling"], auth: (cb) => cb({ token: getAuthToken() }) });
   return socket;
+}
+
+// Called on log out, so the next user gets a fresh connection with their own token.
+export function closeSocket() {
+  if (socket) socket.close();
+  socket = null;
 }
 
 const EVENTS = ["job:queued", "job:processing", "job:done", "job:failed"];

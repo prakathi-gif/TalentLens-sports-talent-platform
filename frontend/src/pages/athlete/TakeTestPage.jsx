@@ -4,7 +4,6 @@ import { Link, useNavigate, useParams } from "react-router";
 import { api, uploadVideo } from "../../api/client";
 import VideoRecorder from "../../components/VideoRecorder";
 import { ErrorMessage, Loading } from "../../components/ui";
-import { useSession } from "../../context/SessionContext";
 
 const MAX_UPLOAD_MB = 100;
 const ALLOWED_EXTENSIONS = ["mp4", "mov", "webm", "avi", "mkv"];
@@ -20,7 +19,6 @@ const GENERAL_TIPS = [
 
 export default function TakeTestPage() {
   const { testId } = useParams();
-  const { session } = useSession();
   const navigate = useNavigate();
 
   const [test, setTest] = useState(null);
@@ -71,7 +69,6 @@ export default function TakeTestPage() {
       const { jobId } = await uploadVideo({
         file: video.blob,
         fileName: video.fileName,
-        athleteId: session.athleteId,
         testType: testId,
         onProgress: setProgress,
       });

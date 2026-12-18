@@ -4,11 +4,9 @@ import { Link, useParams } from "react-router";
 import { api } from "../../api/client";
 import Badges from "../../components/Badges";
 import { DemoTag, ErrorMessage, Loading, PercentileBadge, TEST_NAMES, formatDate } from "../../components/ui";
-import { useSession } from "../../context/SessionContext";
 
 export default function AthleteDetailPage() {
   const { athleteId } = useParams();
-  const { session } = useSession();
   const [athlete, setAthlete] = useState(null);
   const [results, setResults] = useState([]);
   const [badges, setBadges] = useState(null);
@@ -18,7 +16,7 @@ export default function AthleteDetailPage() {
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    Promise.all([api.getAthlete(athleteId), api.getHistory(athleteId), api.getBadges(athleteId), api.listShortlist(session.coachId)])
+    Promise.all([api.getAthlete(athleteId), api.getHistory(athleteId), api.getBadges(athleteId), api.listShortlist()])
       .then(([a, r, b, shortlist]) => {
         setAthlete(a);
         setResults(r);
@@ -26,13 +24,13 @@ export default function AthleteDetailPage() {
         setShortlistEntry(shortlist.find((s) => s.athleteId === athleteId) || null);
       })
       .catch(setError);
-  }, [athleteId, session.coachId]);
+  }, [athleteId]);
 
   async function addToShortlist() {
     setSaving(true);
     setError(null);
     try {
-      setShortlistEntry(await api.addToShortlist({ coachId: session.coachId, athleteId, note }));
+      setShortlistEntry(await api.addToShortlist({ athleteId, note }));
       setNote("");
     } catch (err) {
       setError(err);

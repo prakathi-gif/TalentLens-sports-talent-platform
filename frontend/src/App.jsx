@@ -2,7 +2,9 @@
 import { Navigate, Route, Routes } from "react-router";
 import Layout from "./components/Layout";
 import RequireRole from "./components/RequireRole";
-import RoleSelectPage from "./pages/RoleSelectPage";
+import HomePage from "./pages/HomePage";
+import LoginPage from "./pages/LoginPage";
+import RegisterPage from "./pages/RegisterPage";
 import ProfilePage from "./pages/athlete/ProfilePage";
 import TestsPage from "./pages/athlete/TestsPage";
 import TakeTestPage from "./pages/athlete/TakeTestPage";
@@ -18,7 +20,9 @@ export default function App() {
   return (
     <Routes>
       <Route element={<Layout />}>
-        <Route path="/" element={<RoleSelectPage />} />
+        <Route path="/" element={<HomePage />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
 
         {/* Athlete pages */}
         <Route element={<RequireRole role="athlete" />}>

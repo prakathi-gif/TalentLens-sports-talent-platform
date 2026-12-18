@@ -17,11 +17,11 @@ const REGIONS = [
 const EMPTY = { name: "", age: "", gender: "", region: "", heightCm: "" };
 
 export default function ProfilePage() {
-  const { session, login } = useSession();
+  const { session, updateUser } = useSession();
   const navigate = useNavigate();
   const isNew = !session.athleteId;
 
-  const [form, setForm] = useState(EMPTY);
+  const [form, setForm] = useState(isNew ? { ...EMPTY, name: session.name } : EMPTY);
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
@@ -52,11 +52,10 @@ export default function ProfilePage() {
     try {
       if (isNew) {
         const athlete = await api.createAthlete(data);
-        login({ role: "athlete", athleteId: athlete.id, name: athlete.name });
+        updateUser({ athleteId: athlete.id });
         navigate("/athlete/tests");
       } else {
-        const athlete = await api.updateAthlete(session.athleteId, data);
-        login({ ...session, name: athlete.name });
+        await api.updateAthlete(session.athleteId, data);
         setSaved(true);
       }
     } catch (err) {

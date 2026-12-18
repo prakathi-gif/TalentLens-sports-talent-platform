@@ -11,12 +11,38 @@ export class ApiError extends Error {
   }
 }
 
+// ---- login token ----
+// SessionContext calls setAuthToken() after login, and onUnauthorized() to be told
+// when the server says the token is no longer valid (expired -> log out).
+let authToken = null;
+let unauthorizedHandler = null;
+
+export function setAuthToken(token) {
+  authToken = token;
+}
+export function getAuthToken() {
+  return authToken;
+}
+export function onUnauthorized(handler) {
+  unauthorizedHandler = handler;
+}
+
+function authHeaders() {
+  return authToken ? { Authorization: `Bearer ${authToken}` } : {};
+}
+
+function handleError(status, data) {
+  // 401 on a logged-in request = token expired or account gone. (Not on the login form itself.)
+  if (status === 401 && authToken && unauthorizedHandler) unauthorizedHandler();
+  return new ApiError(status, data);
+}
+
 async function request(method, path, body) {
   let response;
   try {
     response = await fetch(API_URL + path, {
       method,
-      headers: body ? { "Content-Type": "application/json" } : {},
+      headers: { ...authHeaders(), ...(body ? { "Content-Type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
@@ -24,7 +50,7 @@ async function request(method, path, body) {
   }
   const text = await response.text();
   const data = text ? JSON.parse(text) : null;
-  if (!response.ok) throw new ApiError(response.status, data);
+  if (!response.ok) throw handleError(response.status, data);
   return data;
 }
 
@@ -35,6 +61,11 @@ export function mediaUrl(path) {
 }
 
 export const api = {
+  // Login
+  register: (data) => request("POST", "/api/auth/register", data),
+  login: (email, password) => request("POST", "/api/auth/login", { email, password }),
+  me: () => request("GET", "/api/auth/me"),
+
   getTests: () => request("GET", "/api/tests"),
 
   listAthletes: () => request("GET", "/api/athletes"),
@@ -52,7 +83,7 @@ export const api = {
   getAgeGroups: () => request("GET", "/api/age-groups"),
   getLeaderboard: (filters) => request("GET", `/api/leaderboard?${toQuery(filters)}`),
   getAnalytics: (filters) => request("GET", `/api/analytics?${toQuery(filters)}`),
-  listShortlist: (coachId) => request("GET", `/api/shortlist?${toQuery({ coachId })}`),
+  listShortlist: () => request("GET", "/api/shortlist"),
   addToShortlist: (data) => request("POST", "/api/shortlist", data),
   removeFromShortlist: (id) => request("DELETE", `/api/shortlist/${id}`),
 };
@@ -67,15 +98,15 @@ function toQuery(params) {
  * upload progress, which matters for big videos on slow mobile connections.
  * onProgress(percent) is called while uploading. Resolves to { jobId, status, position }.
  */
-export function uploadVideo({ file, fileName, athleteId, testType, onProgress }) {
+export function uploadVideo({ file, fileName, testType, onProgress }) {
   return new Promise((resolve, reject) => {
     const form = new FormData();
-    form.append("athleteId", athleteId);
-    form.append("testType", testType);
+    form.append("testType", testType); // the athlete comes from the login token
     form.append("video", file, fileName);
 
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${API_URL}/api/uploads`);
+    if (authToken) xhr.setRequestHeader("Authorization", `Bearer ${authToken}`);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100));
     };
@@ -87,7 +118,7 @@ export function uploadVideo({ file, fileName, athleteId, testType, onProgress })
         /* not JSON */
       }
       if (xhr.status >= 200 && xhr.status < 300) resolve(data);
-      else reject(new ApiError(xhr.status, data));
+      else reject(handleError(xhr.status, data));
     };
     xhr.onerror = () => reject(new ApiError(0, { message: "Upload failed. Check your connection and try again." }));
     xhr.send(form);

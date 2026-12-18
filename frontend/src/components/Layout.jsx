@@ -51,6 +51,17 @@ export default function Layout() {
             ))}
           </nav>
 
+          {!session && (
+            <div className="ml-auto flex items-center gap-2 text-sm">
+              <Link to="/login" className="rounded-lg px-3 py-1.5 font-medium text-slate-600 hover:bg-slate-100">
+                Log in
+              </Link>
+              <Link to="/register" className="rounded-lg bg-teal-700 px-3 py-1.5 font-medium text-white hover:bg-teal-800">
+                Sign up
+              </Link>
+            </div>
+          )}
+
           {session && (
             <div className="ml-auto flex items-center gap-3 text-sm">
               <span className="hidden text-slate-500 sm:inline">

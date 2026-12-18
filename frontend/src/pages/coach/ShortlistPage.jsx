@@ -3,16 +3,14 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { api } from "../../api/client";
 import { DemoTag, ErrorMessage, Loading, formatDate } from "../../components/ui";
-import { useSession } from "../../context/SessionContext";
 
 export default function ShortlistPage() {
-  const { session } = useSession();
   const [entries, setEntries] = useState(null);
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    api.listShortlist(session.coachId).then(setEntries).catch(setError);
-  }, [session.coachId]);
+    api.listShortlist().then(setEntries).catch(setError);
+  }, []);
 
   async function remove(id) {
     try {

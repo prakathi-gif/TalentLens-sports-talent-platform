@@ -1,13 +1,17 @@
-// Only show the child pages if the user picked this role; otherwise go to the start page.
-// An athlete without a profile yet is sent to the profile page first.
+// Page guard (a "protected route"):
+// - not logged in       -> log-in page (and come back here afterwards)
+// - logged in, wrong role -> your own home page
+// - athlete without a profile yet -> profile page first
+// The backend checks the same rules again; this only decides what to SHOW.
 import { Navigate, Outlet, useLocation } from "react-router";
-import { useSession } from "../context/SessionContext";
+import { homePath, useSession } from "../context/SessionContext";
 
 export default function RequireRole({ role }) {
   const { session } = useSession();
   const location = useLocation();
 
-  if (!session || session.role !== role) return <Navigate to="/" replace />;
+  if (!session) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
+  if (session.role !== role) return <Navigate to={homePath(session)} replace />;
 
   if (role === "athlete" && !session.athleteId && location.pathname !== "/athlete/profile") {
     return <Navigate to="/athlete/profile" replace />;
