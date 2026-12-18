@@ -3,6 +3,7 @@ The full analysis pipeline for one video. This is the single function the
 FastAPI service (Stage 3) will call.
 
   video -> keypoints -> quality check -> angles -> reps -> form feedback -> annotated video
+  (+ Stage 9: my trained model checks which exercise is actually in the video)
 """
 
 import os
@@ -14,6 +15,7 @@ from core.form_checks import check_rep_form
 from core.pose_extractor import extract_keypoints
 from core.quality_check import check_video_quality
 from core.rep_counter import count_reps
+from ml.exercise_classifier import check_exercise
 
 
 def analyze_video(video_path, exercise, annotated_path=None, keypoints=None):
@@ -44,8 +46,12 @@ def analyze_video(video_path, exercise, annotated_path=None, keypoints=None):
     result["quality"] = quality
     if not quality["passed"]:
         result.update({"status": "rejected", "rep_count": 0, "good_rep_count": 0,
-                       "reps": [], "summary_feedback": [], "annotated_video": None})
+                       "reps": [], "summary_feedback": [], "annotated_video": None,
+                       "exercise_check": None})
         return result
+
+    # Stage 9: does the movement look like the chosen exercise? (None if no model trained)
+    result["exercise_check"] = check_exercise(keypoints, exercise)
 
     # 2. Main joint angle for every frame, smoothed.
     settings = config.EXERCISES[exercise]

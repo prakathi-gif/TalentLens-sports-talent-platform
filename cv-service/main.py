@@ -24,6 +24,7 @@ from fastapi.staticfiles import StaticFiles
 import config
 from core.analyzer import analyze_video
 from core.pose_extractor import extract_keypoints
+from ml.exercise_classifier import model_info
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("cv-service")
@@ -94,6 +95,8 @@ def health():
         "status": "ok",
         "model_loaded": os.path.exists(config.POSE_MODEL_PATH),
         "exercises": list(config.EXERCISES),
+        # Stage 9: my trained exercise classifier (null until `python -m ml.train` has been run)
+        "exercise_model": model_info(),
     }
 
 

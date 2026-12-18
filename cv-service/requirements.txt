@@ -6,6 +6,10 @@ numpy==1.26.4
 # Bundles an ffmpeg binary, used to write small browser-playable H.264 videos
 imageio-ffmpeg==0.8.2
 
+# Stage 9: my own trained model (Random Forest). Pinned to 1.6.1: the newest
+# version (1.10) has a compiled file that Windows Smart App Control blocks.
+scikit-learn==1.6.1
+
 # Web service
 fastapi==0.168.2
 uvicorn[standard]==0.58.0

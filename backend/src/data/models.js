@@ -95,6 +95,8 @@ const resultSchema = new Schema(
     reps: [repSchema],
     summaryFeedback: [{ _id: false, message: String, repsAffected: Number }],
     quality: Schema.Types.Mixed, // { passed, reasons, stats } straight from the CV service
+    // Stage 9: my trained model's opinion of WHICH exercise is in the video (null if no model)
+    exerciseCheck: { type: Schema.Types.Mixed, default: null },
     originalVideoUrl: { type: String, default: null },
     annotatedVideoUrl: { type: String, default: null },
     isDemo: { type: Boolean, default: false },

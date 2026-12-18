@@ -101,6 +101,8 @@ export default function ResultPage({ viewer = "athlete" }) {
         currently use sample benchmark values, so treat them as an estimate.
       </p>
 
+      {result.exerciseCheck && <ExerciseCheck check={result.exerciseCheck} chosen={testName} />}
+
       {result.isDemo && (
         <p className="rounded-xl bg-slate-100 p-3 text-sm text-slate-600">This is demo data, so there is no video for this result.</p>
       )}
@@ -174,5 +176,28 @@ export default function ResultPage({ viewer = "athlete" }) {
         </div>
       )}
     </div>
+  );
+}
+
+// Stage 9: what my own trained model thinks the video shows.
+function ExerciseCheck({ check, chosen }) {
+  const name = (label) => (label === "other" ? "a different activity" : TEST_NAMES[label] || label);
+  const percent = Math.round(check.confidence * 100);
+
+  if (check.matchesSelected === true) {
+    return <p className="text-sm text-teal-700">✓ AI exercise check: this looks like {name(check.predicted)} ({percent}% sure).</p>;
+  }
+  if (check.matchesSelected === false) {
+    return (
+      <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+        ⚠ AI exercise check: this video looks more like <strong>{name(check.predicted)}</strong> ({percent}% sure) than {chosen}. Please
+        make sure the video shows the test you chose.
+      </p>
+    );
+  }
+  return (
+    <p className="text-sm text-slate-500">
+      AI exercise check: not sure which exercise this is (best guess {name(check.bestGuess)}, {percent}%).
+    </p>
   );
 }

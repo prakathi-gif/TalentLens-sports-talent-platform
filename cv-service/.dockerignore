@@ -2,7 +2,11 @@
 venv/
 __pycache__/
 *.pyc
-models/
+# models: the pose model is downloaded during the build; my trained exercise
+# model (if it exists) is copied in.
+models/*
+!models/exercise_classifier.joblib
+dataset/
 samples/
 output/
 uploads/

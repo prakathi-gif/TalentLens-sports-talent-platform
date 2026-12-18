@@ -137,3 +137,30 @@ PUBLIC_URL = os.getenv("CV_PUBLIC_URL", f"http://{HOST}:{PORT}")
 UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")  # temporary copies of incoming videos
 MAX_UPLOAD_MB = int(os.getenv("CV_MAX_UPLOAD_MB", "100"))
 ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".mov", ".webm", ".avi", ".mkv"}
+
+# ---------------------------------------------------------------------------
+# Stage 9: my own trained model - exercise classifier (Random Forest)
+# ---------------------------------------------------------------------------
+# It looks at the body keypoints and predicts WHICH exercise is being done,
+# so the app can notice when the video doesn't match the chosen test.
+#
+# Training videos go in dataset/<label>/ (any of the video types above).
+# Folder names are the labels the model learns. "other" = anything that is not
+# one of the tests (standing, walking, stretching...).
+DATASET_DIR = os.path.join(BASE_DIR, "dataset")
+DATASET_CACHE_DIR = os.path.join(DATASET_DIR, ".cache")  # saved keypoints, so MediaPipe runs once per video
+ML_LABELS = ["situp", "pushup", "squat", "other"]
+EXERCISE_MODEL_PATH = os.path.join(MODELS_DIR, "exercise_classifier.joblib")
+
+# The video is cut into overlapping windows; each window becomes one training example.
+ML_WINDOW_SECONDS = 3.0         # about one or two reps
+ML_WINDOW_STEP_SECONDS = 0.5    # a new window every 0.5 s
+ML_MIN_VALID_RATIO = 0.5        # skip windows where the body was found in < 50% of frames
+
+# Random Forest settings
+ML_N_TREES = 200
+ML_MAX_DEPTH = 12               # limits how detailed each tree gets (less overfitting)
+ML_RANDOM_SEED = 42             # same data -> same model every time
+
+# At prediction time: below this confidence the answer is "not sure".
+ML_MIN_CONFIDENCE = 0.6

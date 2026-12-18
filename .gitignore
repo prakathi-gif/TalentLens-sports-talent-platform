@@ -27,3 +27,6 @@ PROJECT_NOTES.md
 
 # Frontend build output
 frontend/dist/
+
+# Stage 9 training videos + cached keypoints (personal videos, can be large)
+cv-service/dataset/

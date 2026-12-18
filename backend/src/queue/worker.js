@@ -14,6 +14,19 @@ const { bullConnection } = require("../redis");
 const cvClient = require("../services/cvClient");
 const { getAgeGroup, calculatePercentile } = require("../services/scoring");
 
+// The CV service's snake_case answer -> our camelCase result field.
+function toExerciseCheck(check) {
+  if (!check) return null;
+  return {
+    predicted: check.predicted,          // null = the model isn't sure
+    bestGuess: check.best_guess,
+    confidence: check.confidence,
+    matchesSelected: check.matches_selected,
+    probabilities: check.probabilities,
+    modelTrainedAt: check.model_trained_at,
+  };
+}
+
 async function analyse(job, athlete) {
   // 1. Send the video to the CV service
   const videoPath = path.join(config.uploadsDir, job.videoFile);
@@ -63,6 +76,7 @@ async function analyse(job, athlete) {
     })),
     summaryFeedback: cv.summary_feedback.map((f) => ({ message: f.message, repsAffected: f.reps_affected })),
     quality: { passed: cv.quality.passed, reasons: cv.quality.reasons, stats: cv.quality.stats },
+    exerciseCheck: toExerciseCheck(cv.exercise_check),
     originalVideoUrl: `/media/uploads/${job.videoFile}`,
     annotatedVideoUrl,
   });
