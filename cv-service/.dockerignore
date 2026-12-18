@@ -1,0 +1,15 @@
+# Files NOT copied into the Docker image (smaller image, no secrets, no personal videos)
+venv/
+__pycache__/
+*.pyc
+models/
+samples/
+output/
+uploads/
+*.mp4
+*.mov
+*.webm
+*.avi
+.env
+Dockerfile
+.dockerignore

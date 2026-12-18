@@ -1,0 +1,101 @@
+# The whole TalentLens app in Docker, with one command:
+#   docker compose up --build -d
+# Then open http://localhost:8080          (stop with: docker compose down)
+#
+# 7 containers on a private network. Only the website (8080) and the API (5050)
+# are reachable from your PC; MongoDB, Redis and the CV service are internal only.
+#
+#   browser -> frontend (nginx, :8080)
+#   browser -> api (Express + Socket.io, :5050) -> mongo, redis
+#                 worker (BullMQ) -> cv-service (Python), mongo, redis
+#
+# Secrets (JWT_SECRET, COACH_INVITE_CODE) are read from backend/.env, never written here.
+name: talentlens
+
+# Settings shared by the api and worker containers (same image, different command).
+x-backend: &backend
+  build: ./backend
+  restart: unless-stopped
+  env_file:
+    - path: ./backend/.env
+      required: false
+  environment:
+    NODE_ENV: production
+    PORT: 5000
+    MONGODB_URI: mongodb://mongo:27017/talentlens   # "mongo" = the container's name on the network
+    REDIS_URL: redis://redis:6379
+    CV_SERVICE_URL: http://cv-service:8000
+    STORAGE_DIR: /app/storage
+    CORS_ORIGIN: http://localhost:8080
+    RUN_WORKER_IN_API: "false"   # videos are processed by the separate worker container
+    LOG_FORMAT: json
+  volumes:
+    - media:/app/storage         # uploaded + annotated videos, shared by api and worker
+  depends_on:
+    mongo:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    cv-service:
+      condition: service_healthy
+
+services:
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://localhost:5050   # where the BROWSER finds the API
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
+
+  api:
+    <<: *backend
+    ports:
+      - "5050:5000"
+
+  worker:
+    <<: *backend
+    command: ["node", "src/worker.js"]
+    healthcheck:
+      disable: true   # the worker has no web server to check
+
+  cv-service:
+    build: ./cv-service
+    restart: unless-stopped
+    environment:
+      # The address the worker uses to download annotated videos from it
+      CV_PUBLIC_URL: http://cv-service:8000
+
+  mongo:
+    image: mongo:8.0
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      # mongosh itself takes a few seconds to start on a busy PC, so allow plenty of time.
+      interval: 15s
+      timeout: 30s
+      retries: 10
+      start_period: 60s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]   # save to disk, so queued jobs survive a restart
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+# Named volumes: data that survives `docker compose down` (deleted only with `down -v`).
+volumes:
+  mongo-data:
+  redis-data:
+  media:

@@ -1,0 +1,7 @@
+# Files NOT copied into the Docker image
+node_modules/
+storage/
+.env
+*.log
+Dockerfile
+.dockerignore
