@@ -57,11 +57,39 @@ function validateTestType(testType) {
   return testType;
 }
 
-function validateCoachId(coachId) {
-  if (!isNonEmptyString(coachId, 50)) {
-    throw new AppError(400, "validation_error", "coachId is required (max 50 characters).");
+// Simple email check: something@something.something (no spaces).
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Sign-up form: { name, email, password, role, inviteCode? }
+function validateRegistration(body) {
+  const errors = [];
+  const { minPasswordLength } = config.auth;
+
+  if (!isNonEmptyString(body.name, 100)) errors.push("name is required (max 100 characters).");
+  if (typeof body.email !== "string" || !EMAIL_PATTERN.test(body.email.trim()) || body.email.length > 200) {
+    errors.push("email must be a valid email address.");
   }
-  return coachId.trim();
+  // Max 72 characters: bcrypt ignores anything longer.
+  if (typeof body.password !== "string" || body.password.length < minPasswordLength || body.password.length > 72) {
+    errors.push(`password must be ${minPasswordLength} to 72 characters long.`);
+  }
+  if (!["athlete", "coach"].includes(body.role)) errors.push("role must be athlete or coach.");
+
+  if (errors.length) throw new AppError(400, "validation_error", "Invalid sign-up details.", errors);
+  return {
+    name: body.name.trim(),
+    email: body.email.trim().toLowerCase(),
+    password: body.password,
+    role: body.role,
+    inviteCode: typeof body.inviteCode === "string" ? body.inviteCode.trim() : "",
+  };
 }
 
-module.exports = { validateAthlete, validateTestType, validateCoachId };
+function validateLogin(body) {
+  if (typeof body.email !== "string" || typeof body.password !== "string" || !body.email || !body.password) {
+    throw new AppError(400, "validation_error", "Please enter your email and password.");
+  }
+  return { email: body.email.trim().toLowerCase(), password: body.password };
+}
+
+module.exports = { validateAthlete, validateTestType, validateRegistration, validateLogin };

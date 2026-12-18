@@ -1,14 +1,17 @@
-// End-to-end check of the backend. Needs BOTH servers running:
-//   CV service (python main.py) and backend (npm run dev).
+// End-to-end check of the backend. Needs MongoDB, the CV service (python main.py)
+// and the backend (npm run dev) running.
 // Run:  npm run smoke
-// It creates a test athlete, uploads two sample videos and checks every endpoint.
+// It signs up test users, creates an athlete, uploads two sample videos and checks
+// every endpoint, including who is allowed to see what.
 // (Stage 12 adds proper Jest + Supertest tests.)
 const fs = require("fs");
 const path = require("path");
 const { io } = require("socket.io-client");
+const config = require("../src/config"); // for the coach invite code in .env
 
 const BASE = process.env.BACKEND_URL || "http://localhost:5000";
 const SAMPLES = path.join(__dirname, "..", "..", "cv-service", "samples");
+const RUN = Date.now(); // makes the test emails unique on every run
 
 let passed = 0;
 function check(condition, label, extra) {
@@ -20,8 +23,9 @@ function check(condition, label, extra) {
   console.log(`OK   ${label}`);
 }
 
-async function api(method, url, body) {
+async function api(method, url, body, token) {
   const options = { method, headers: {} };
+  if (token) options.headers.Authorization = `Bearer ${token}`;
   if (body instanceof FormData) options.body = body;
   else if (body) {
     options.headers["Content-Type"] = "application/json";
@@ -32,12 +36,28 @@ async function api(method, url, body) {
   return { status: res.status, body: text ? JSON.parse(text) : null };
 }
 
-async function uploadForm(file, athleteId, testType) {
+async function uploadForm(file, testType, token) {
   const form = new FormData();
   if (file) form.append("video", await fs.openAsBlob(file.path), file.name);
-  if (athleteId) form.append("athleteId", athleteId);
   if (testType) form.append("testType", testType);
-  return api("POST", "/api/uploads", form);
+  return api("POST", "/api/uploads", form, token);
+}
+
+function register(name, role, extra = {}) {
+  const email = `${name.toLowerCase().replace(/\s+/g, ".")}.${RUN}@example.com`;
+  return api("POST", "/api/auth/register", { name, email, password: "smoke-pass-123", role, ...extra });
+}
+
+// Connect to Socket.io with a token. Resolves to the socket, or rejects with the error.
+function connectSocket(token) {
+  return new Promise((resolve, reject) => {
+    const socket = io(BASE, { transports: ["websocket"], auth: { token }, reconnection: false });
+    socket.on("connect", () => resolve(socket));
+    socket.on("connect_error", (err) => {
+      socket.close();
+      reject(err);
+    });
+  });
 }
 
 // Wait until a job sends job:done or job:failed over Socket.io; returns all its events.
@@ -69,47 +89,103 @@ async function main() {
   if (r.body?.cvService?.status !== "ok") {
     throw new Error("Backend is running, but the CV service is not reachable. Start it with: python main.py (in cv-service)");
   }
-  check(r.status === 200, "GET /api/health (backend + CV service running)");
+  check(r.status === 200 && r.body.database === "connected", "GET /api/health (backend + MongoDB + CV service running)");
 
   r = await api("GET", "/api/tests");
-  check(r.status === 200 && r.body.length === 3, "GET /api/tests returns 3 tests");
+  check(r.status === 200 && r.body.length === 3, "GET /api/tests returns 3 tests (no login needed)");
 
-  // --- athletes ---
-  r = await api("POST", "/api/athletes", { name: "", age: 5, gender: "x" });
+  // --- sign up + log in ---
+  r = await api("POST", "/api/auth/register", { name: "", email: "not-an-email", password: "short", role: "admin" });
+  check(r.status === 400 && r.body.details.length === 4, "register rejects bad input (400 + list of problems)");
+
+  r = await register("Smoke Athlete", "athlete");
+  check(r.status === 201 && r.body.token && r.body.user.role === "athlete", "register an athlete -> token + user");
+  check(r.body.user.passwordHash === undefined, "the password hash is never sent back");
+  const athleteEmail = r.body.user.email;
+  let athleteToken = r.body.token;
+
+  r = await register("Smoke Athlete", "athlete");
+  check(r.status === 409 && r.body.error === "email_taken", "register the same email twice -> 409");
+
+  r = await register("Smoke Coach", "coach", { inviteCode: "wrong-code" });
+  check(r.status === 403 && r.body.error === "invalid_invite_code", "coach sign-up with a wrong invite code -> 403");
+
+  if (!config.auth.coachInviteCode) throw new Error("COACH_INVITE_CODE is empty in backend\\.env - set it to run this test.");
+  r = await register("Smoke Coach", "coach", { inviteCode: config.auth.coachInviteCode });
+  check(r.status === 201 && r.body.user.role === "coach", "coach sign-up with the invite code -> 201");
+  const coachToken = r.body.token;
+
+  r = await api("POST", "/api/auth/login", { email: athleteEmail, password: "wrong-password" });
+  check(r.status === 401 && r.body.error === "invalid_credentials", "login with a wrong password -> 401");
+  r = await api("POST", "/api/auth/login", { email: athleteEmail.toUpperCase(), password: "smoke-pass-123" });
+  check(r.status === 200 && r.body.token, "login works (email is not case-sensitive)");
+  athleteToken = r.body.token;
+
+  r = await api("GET", "/api/auth/me", null, athleteToken);
+  check(r.status === 200 && r.body.user.email === athleteEmail, "GET /api/auth/me with the token");
+  r = await api("GET", "/api/auth/me");
+  check(r.status === 401 && r.body.error === "not_logged_in", "GET /api/auth/me without a token -> 401");
+  r = await api("GET", "/api/auth/me", null, athleteToken.slice(0, -2) + "xx");
+  check(r.status === 401 && r.body.error === "invalid_token", "a changed (forged) token -> 401");
+
+  // --- athlete profile ---
+  const profile = { name: "Smoke Test Athlete", age: 16, gender: "female", region: "Kerala", heightCm: 160 };
+  r = await api("POST", "/api/athletes", profile);
+  check(r.status === 401, "POST /api/athletes without login -> 401");
+  r = await api("POST", "/api/athletes", profile, coachToken);
+  check(r.status === 403, "a coach can't create an athlete profile -> 403");
+  r = await api("POST", "/api/athletes", { name: "", age: 5, gender: "x" }, athleteToken);
   check(r.status === 400 && r.body.details.length >= 4, "POST /api/athletes rejects bad input (400 + list of problems)");
 
-  r = await api("POST", "/api/athletes", { name: "Smoke Test Athlete", age: 16, gender: "female", region: "Kerala", heightCm: 160 });
-  check(r.status === 201 && r.body.id, "POST /api/athletes creates an athlete");
+  r = await api("POST", "/api/athletes", profile, athleteToken);
+  check(r.status === 201 && r.body.id, "POST /api/athletes creates MY profile");
   const athlete = r.body;
+  r = await api("GET", "/api/auth/me", null, athleteToken);
+  check(r.body.user.athleteId === athlete.id, "the account is now linked to the profile");
+  r = await api("POST", "/api/athletes", profile, athleteToken);
+  check(r.status === 409 && r.body.error === "profile_exists", "a second profile -> 409");
 
-  r = await api("PUT", `/api/athletes/${athlete.id}`, { region: "Tamil Nadu" });
+  r = await api("PUT", `/api/athletes/${athlete.id}`, { region: "Tamil Nadu" }, athleteToken);
   check(r.status === 200 && r.body.region === "Tamil Nadu" && r.body.age === 16, "PUT /api/athletes/:id updates one field");
 
-  r = await api("GET", "/api/athletes/does-not-exist");
+  r = await api("GET", "/api/athletes/does-not-exist", null, coachToken);
   check(r.status === 404 && r.body.error === "athlete_not_found", "GET /api/athletes/:id unknown id -> 404");
 
-  // --- upload validation ---
-  const txt = path.join(__dirname, "smoke-not-a-video.txt");
-  fs.writeFileSync(txt, "hello");
-  r = await uploadForm({ path: txt, name: "notes.txt" }, athlete.id, "situp");
-  fs.rmSync(txt);
-  check(r.status === 400 && r.body.error === "invalid_file_type", "POST /api/uploads rejects a .txt file");
+  // A second athlete (no profile yet) must not see the first athlete's data.
+  r = await register("Other Athlete", "athlete");
+  const otherToken = r.body.token;
+  r = await api("GET", `/api/athletes/${athlete.id}`, null, otherToken);
+  check(r.status === 403, "another athlete can't view this athlete -> 403");
+  r = await api("PUT", `/api/athletes/${athlete.id}`, { region: "Goa" }, otherToken);
+  check(r.status === 403, "another athlete can't edit this athlete -> 403");
 
+  // --- upload validation ---
   const situps = { path: path.join(SAMPLES, "situps.mp4"), name: "situps.mp4" };
   const pushups = { path: path.join(SAMPLES, "pushups.mp4"), name: "pushups.mp4" };
-  r = await uploadForm(situps, athlete.id, "burpee");
+
+  r = await uploadForm(situps, "situp");
+  check(r.status === 401, "POST /api/uploads without login -> 401");
+  r = await uploadForm(situps, "situp", otherToken);
+  check(r.status === 400 && r.body.error === "profile_required", "upload before creating a profile -> 400");
+
+  const txt = path.join(__dirname, "smoke-not-a-video.txt");
+  fs.writeFileSync(txt, "hello");
+  r = await uploadForm({ path: txt, name: "notes.txt" }, "situp", athleteToken);
+  fs.rmSync(txt);
+  check(r.status === 400 && r.body.error === "invalid_file_type", "POST /api/uploads rejects a .txt file");
+  r = await uploadForm(situps, "burpee", athleteToken);
   check(r.status === 400 && r.body.error === "invalid_test_type", "POST /api/uploads rejects an unknown test type");
-  r = await uploadForm(situps, "no-such-athlete", "situp");
-  check(r.status === 404, "POST /api/uploads rejects an unknown athlete");
-  r = await uploadForm(null, athlete.id, "situp");
+  r = await uploadForm(null, "situp", athleteToken);
   check(r.status === 400 && r.body.error === "missing_video", "POST /api/uploads without a video -> 400");
 
-  // --- two real uploads: the queue must process them one at a time ---
-  const socket = io(BASE, { transports: ["websocket"] });
-  await new Promise((resolve) => socket.on("connect", resolve));
+  // --- Socket.io needs a token ---
+  const refused = await connectSocket(undefined).then((s) => (s.close(), null), (err) => err);
+  check(refused?.message === "not_logged_in", "Socket.io refuses a connection without a token");
+  const socket = await connectSocket(athleteToken);
 
-  const up1 = await uploadForm(situps, athlete.id, "situp");
-  const up2 = await uploadForm(pushups, athlete.id, "pushup");
+  // --- two real uploads: the queue must process them one at a time ---
+  const up1 = await uploadForm(situps, "situp", athleteToken);
+  const up2 = await uploadForm(pushups, "pushup", athleteToken);
   check(up1.status === 202 && up2.status === 202, "POST /api/uploads x2 -> 202 with job ids");
   check(up2.body.position === 2, `second job is queued behind the first (position ${up2.body.position})`);
 
@@ -126,57 +202,72 @@ async function main() {
   check(job2Start >= job1Done, "queue processed one job at a time (job 2 started after job 1 finished)");
 
   // --- job + result ---
-  r = await api("GET", `/api/jobs/${up1.body.jobId}`);
+  r = await api("GET", `/api/jobs/${up1.body.jobId}`, null, athleteToken);
   check(r.status === 200 && r.body.status === "done" && r.body.resultId, "GET /api/jobs/:id shows done + resultId");
+  const resultId = r.body.resultId;
 
-  r = await api("GET", `/api/results/${r.body.resultId}`);
+  r = await api("GET", `/api/results/${resultId}`, null, athleteToken);
   const result = r.body;
   check(r.status === 200 && result.status === "ok" && result.repCount === 2, `GET /api/results/:id: ${result.repCount} sit-ups`);
   check(result.ageGroup === "14-17" && Number.isInteger(result.percentile),
     `percentile calculated: score ${result.score} -> percentile ${result.percentile} (female, ${result.ageGroup})`);
   check(result.region === "Tamil Nadu", "result keeps the athlete's region at test time");
 
+  r = await api("GET", `/api/results/${resultId}`, null, otherToken);
+  check(r.status === 403, "another athlete can't open this result -> 403");
+  r = await api("GET", `/api/results/${resultId}`, null, coachToken);
+  check(r.status === 200 && r.body.athlete.name === "Smoke Test Athlete", "a coach can open the result");
+
   const video = await fetch(BASE + result.annotatedVideoUrl);
   check(video.status === 200 && video.headers.get("content-type") === "video/mp4", "annotated video is served by the backend");
   const original = await fetch(BASE + result.originalVideoUrl);
-  check(original.status === 200, "original video is served by the backend");
+  check(original.status === 404, "the original upload is NOT served publicly");
 
-  r = await api("GET", `/api/athletes/${athlete.id}/results`);
+  r = await api("GET", `/api/athletes/${athlete.id}/results`, null, athleteToken);
   check(r.status === 200 && r.body.length === 2, "GET /api/athletes/:id/results (history) has 2 results");
 
-  // --- leaderboard ---
-  r = await api("GET", "/api/leaderboard?testType=situp&gender=female&region=tamil%20nadu");
+  // --- leaderboard (coaches only) ---
+  r = await api("GET", "/api/leaderboard?testType=situp", null, athleteToken);
+  check(r.status === 403, "an athlete can't open the leaderboard -> 403");
+  r = await api("GET", "/api/leaderboard?testType=situp&gender=female&region=tamil%20nadu", null, coachToken);
   check(r.status === 200 && r.body.entries.some((e) => e.athleteId === athlete.id), "GET /api/leaderboard with filters includes the athlete");
-  r = await api("GET", "/api/leaderboard?testType=situp&ageGroup=99-100");
+  r = await api("GET", "/api/leaderboard?testType=situp&ageGroup=99-100", null, coachToken);
   check(r.status === 400 && r.body.error === "invalid_age_group", "GET /api/leaderboard rejects a bad ageGroup");
-  r = await api("GET", "/api/leaderboard");
+  r = await api("GET", "/api/leaderboard", null, coachToken);
   check(r.status === 400 && r.body.error === "invalid_test_type", "GET /api/leaderboard requires testType");
 
-  // --- badges + analytics (Stage 6) ---
-  r = await api("GET", `/api/athletes/${athlete.id}/badges`);
+  // --- badges + analytics ---
+  r = await api("GET", `/api/athletes/${athlete.id}/badges`, null, athleteToken);
   const firstTest = r.body.find((b) => b.id === "first_test");
   check(r.status === 200 && r.body.length === 6 && firstTest.earned, "GET /api/athletes/:id/badges: 'First Test' earned");
 
   r = await api("GET", "/api/age-groups");
   check(r.status === 200 && r.body.some((g) => g.id === "14-17"), "GET /api/age-groups lists the age groups");
 
-  r = await api("GET", "/api/analytics?testType=situp&gender=female&ageGroup=14-17");
+  r = await api("GET", "/api/analytics?testType=situp&gender=female&ageGroup=14-17", null, coachToken);
   check(
     r.status === 200 && r.body.summary.athletesTested >= 1 && r.body.byRegion.some((g) => g.region === "Tamil Nadu") && r.body.distribution.length > 0,
     "GET /api/analytics returns summary, regions and distribution"
   );
-  r = await api("GET", "/api/analytics?testType=situp&gender=robot");
+  r = await api("GET", "/api/analytics?testType=situp&gender=robot", null, coachToken);
   check(r.status === 400 && r.body.error === "invalid_gender", "GET /api/analytics rejects a bad gender");
 
-  // --- shortlist ---
-  r = await api("POST", "/api/shortlist", { coachId: "smoke-coach", athleteId: athlete.id, note: "Strong core" });
+  // --- shortlist (each coach has their own) ---
+  r = await api("POST", "/api/shortlist", { athleteId: athlete.id, note: "Strong core" }, coachToken);
   check(r.status === 201, "POST /api/shortlist adds the athlete");
   const entryId = r.body.id;
-  r = await api("POST", "/api/shortlist", { coachId: "smoke-coach", athleteId: athlete.id });
+  r = await api("POST", "/api/shortlist", { athleteId: athlete.id }, coachToken);
   check(r.status === 409, "POST /api/shortlist twice -> 409 already shortlisted");
-  r = await api("GET", "/api/shortlist?coachId=smoke-coach");
-  check(r.status === 200 && r.body[0].athlete.name === "Smoke Test Athlete", "GET /api/shortlist lists it with athlete details");
-  r = await api("DELETE", `/api/shortlist/${entryId}`);
+  r = await api("GET", "/api/shortlist", null, coachToken);
+  check(r.status === 200 && r.body.length === 1 && r.body[0].athlete.name === "Smoke Test Athlete", "GET /api/shortlist lists MY shortlist with athlete details");
+
+  r = await register("Other Coach", "coach", { inviteCode: config.auth.coachInviteCode });
+  const otherCoachToken = r.body.token;
+  r = await api("GET", "/api/shortlist", null, otherCoachToken);
+  check(r.status === 200 && r.body.length === 0, "another coach has an empty shortlist");
+  r = await api("DELETE", `/api/shortlist/${entryId}`, null, otherCoachToken);
+  check(r.status === 404, "another coach can't delete my shortlist entry -> 404");
+  r = await api("DELETE", `/api/shortlist/${entryId}`, null, coachToken);
   check(r.status === 204, "DELETE /api/shortlist/:id removes it");
 
   console.log(`\nAll ${passed} checks passed.`);

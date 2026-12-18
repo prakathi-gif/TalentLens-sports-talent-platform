@@ -1,0 +1,123 @@
+// MongoDB collections (Mongoose schemas) and their indexes.
+//
+// Ids: we keep the same random UUID strings the JSON version used (instead of
+// MongoDB's ObjectId). That way the migration copies records as they are, and old
+// links and video file names (named after the job id) keep working.
+//
+// Indexes make the common queries fast instead of scanning every document.
+// Mongoose creates them when the app connects (see connect() in data/index.js).
+const crypto = require("crypto");
+const mongoose = require("mongoose");
+const config = require("../config");
+
+const { Schema } = mongoose;
+const TEST_IDS = config.tests.map((t) => t.id);
+
+const id = { type: String, default: () => crypto.randomUUID() };
+const options = { timestamps: true, versionKey: false }; // adds createdAt + updatedAt
+
+// ---------- users (login accounts) --------------------------------------------
+const userSchema = new Schema(
+  {
+    _id: id,
+    email: { type: String, required: true, lowercase: true, trim: true },
+    passwordHash: { type: String, required: true }, // bcrypt hash, never the real password
+    role: { type: String, enum: ["athlete", "coach"], required: true },
+    name: { type: String, required: true, trim: true },
+    athleteId: { type: String, default: null }, // athletes: their profile, once created
+  },
+  options
+);
+userSchema.index({ email: 1 }, { unique: true }); // login lookup + no duplicate accounts
+
+// ---------- athlete profiles ----------------------------------------------------
+const athleteSchema = new Schema(
+  {
+    _id: id,
+    userId: { type: String, default: null }, // null for demo / migrated athletes
+    name: { type: String, required: true },
+    age: { type: Number, required: true },
+    gender: { type: String, enum: config.athlete.genders, required: true },
+    region: { type: String, required: true },
+    heightCm: { type: Number, required: true },
+    isDemo: { type: Boolean, default: false },
+  },
+  options
+);
+// One profile per user. "partial" = only checked when userId is a string (not null).
+athleteSchema.index({ userId: 1 }, { unique: true, partialFilterExpression: { userId: { $type: "string" } } });
+
+// ---------- jobs (one per uploaded video) ----------------------------------------
+const jobSchema = new Schema(
+  {
+    _id: id,
+    athleteId: { type: String, required: true },
+    testType: { type: String, enum: TEST_IDS, required: true },
+    videoFile: String,
+    originalName: String,
+    sizeBytes: Number,
+    status: { type: String, enum: ["queued", "processing", "done", "failed"], default: "queued" },
+    resultId: { type: String, default: null },
+    error: { type: String, default: null },
+    startedAt: Date,
+    finishedAt: Date,
+  },
+  options
+);
+jobSchema.index({ status: 1, createdAt: 1 }); // "unfinished jobs, oldest first" after a restart
+
+// ---------- results ---------------------------------------------------------------
+const repSchema = new Schema(
+  { rep: Number, startTimeS: Number, endTimeS: Number, minAngle: Number, goodForm: Boolean, feedback: [String] },
+  { _id: false }
+);
+
+const resultSchema = new Schema(
+  {
+    _id: id,
+    jobId: { type: String, default: null },
+    athleteId: { type: String, required: true },
+    testType: { type: String, enum: TEST_IDS, required: true },
+    status: { type: String, enum: ["ok", "rejected"], required: true },
+    message: { type: String, default: null },
+    repCount: Number,
+    goodRepCount: Number,
+    score: { type: Number, default: null },
+    scoreMetric: String,
+    percentile: { type: Number, default: null },
+    // Snapshot of the athlete at test time (see Stage 4 notes)
+    age: Number,
+    ageGroup: String,
+    gender: String,
+    region: String,
+    reps: [repSchema],
+    summaryFeedback: [{ _id: false, message: String, repsAffected: Number }],
+    quality: Schema.Types.Mixed, // { passed, reasons, stats } straight from the CV service
+    originalVideoUrl: { type: String, default: null },
+    annotatedVideoUrl: { type: String, default: null },
+    isDemo: { type: Boolean, default: false },
+  },
+  options
+);
+resultSchema.index({ athleteId: 1, createdAt: -1 });           // an athlete's history, newest first
+resultSchema.index({ testType: 1, status: 1, score: -1 });     // leaderboard + analytics
+
+// ---------- coach shortlists --------------------------------------------------------
+const shortlistSchema = new Schema(
+  {
+    _id: id,
+    coachId: { type: String, required: true }, // the coach's user id
+    athleteId: { type: String, required: true },
+    note: { type: String, default: "" },
+  },
+  options
+);
+shortlistSchema.index({ coachId: 1, athleteId: 1 }, { unique: true }); // no athlete twice per coach
+
+module.exports = {
+  User: mongoose.model("User", userSchema),
+  Athlete: mongoose.model("Athlete", athleteSchema),
+  Job: mongoose.model("Job", jobSchema),
+  Result: mongoose.model("Result", resultSchema),
+  Shortlist: mongoose.model("Shortlist", shortlistSchema),
+};

@@ -16,6 +16,11 @@ function errorHandler(err, req, res, next) {
     return res.status(400).json({ error: "invalid_upload", message: err.message });
   }
 
+  // MongoDB unique index broken, e.g. two sign-ups with the same email at the same moment
+  if (err.code === 11000) {
+    return res.status(409).json({ error: "duplicate", message: "This already exists." });
+  }
+
   // Invalid JSON in the request body
   if (err.type === "entity.parse.failed") {
     return res.status(400).json({ error: "invalid_json", message: "Request body is not valid JSON." });

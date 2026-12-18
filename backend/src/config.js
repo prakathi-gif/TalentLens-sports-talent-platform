@@ -17,11 +17,24 @@ module.exports = {
   cvServiceUrl: process.env.CV_SERVICE_URL || "http://127.0.0.1:8000",
   cvTimeoutMs: Number(process.env.CV_TIMEOUT_MS || 5 * 60 * 1000), // 5 minutes
 
+  // MongoDB connection (Stage 7). Local default; use an Atlas URI when deploying.
+  mongoUri: process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/talentlens",
+
+  // Login (JWT). JWT_SECRET has no default on purpose: it must come from .env.
+  auth: {
+    jwtSecret: process.env.JWT_SECRET || "",
+    jwtExpiresIn: process.env.JWT_EXPIRES_IN || "7d",
+    bcryptRounds: 10,          // cost of hashing a password (higher = slower = harder to crack)
+    minPasswordLength: 8,
+    // Coach sign-up needs this code. If it's empty, coach sign-up is turned off.
+    coachInviteCode: process.env.COACH_INVITE_CODE || "",
+  },
+
   // Local storage folders.
   storageDir: STORAGE_DIR,
   uploadsDir: path.join(STORAGE_DIR, "uploads"),     // original videos
   annotatedDir: path.join(STORAGE_DIR, "annotated"), // videos with skeleton overlay
-  dataDir: path.join(STORAGE_DIR, "data"),           // JSON "database" files
+  dataDir: path.join(STORAGE_DIR, "data"),           // old JSON data (read by npm run migrate)
 
   // Upload rules.
   maxUploadMb: Number(process.env.MAX_UPLOAD_MB || 100),

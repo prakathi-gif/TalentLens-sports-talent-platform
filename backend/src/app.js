@@ -4,6 +4,8 @@ const cors = require("cors");
 const config = require("./config");
 const cvClient = require("./services/cvClient");
 const { queueSize } = require("./queue/jobQueue");
+const db = require("./data");
+const authRouter = require("./routes/auth");
 const athletesRouter = require("./routes/athletes");
 const uploadsRouter = require("./routes/uploads");
 const { jobsRouter, resultsRouter } = require("./routes/jobsAndResults");
@@ -23,16 +25,19 @@ app.use((req, res, next) => {
   next();
 });
 
-// Uploaded and annotated videos, e.g. /media/annotated/<jobId>.mp4
-app.use("/media", express.static(config.storageDir));
+// Annotated videos, e.g. /media/annotated/<jobId>.mp4. (Original uploads are NOT served.)
+// A <video> tag can't send a login token, so these are public to anyone who knows the
+// random file name. Stage 11 moves videos to cloud storage.
+app.use("/media/annotated", express.static(config.annotatedDir));
 
 app.get("/api/health", async (req, res) => {
-  res.json({ status: "ok", queueSize: queueSize(), cvService: await cvClient.checkHealth() });
+  res.json({ status: "ok", database: db.isConnected() ? "connected" : "disconnected", queueSize: queueSize(), cvService: await cvClient.checkHealth() });
 });
 
 app.get("/api/tests", (req, res) => res.json(config.tests));
 app.get("/api/age-groups", (req, res) => res.json(benchmarks.ageGroups));
 
+app.use("/api/auth", authRouter);
 app.use("/api/athletes", athletesRouter);
 app.use("/api/uploads", uploadsRouter);
 app.use("/api/jobs", jobsRouter);

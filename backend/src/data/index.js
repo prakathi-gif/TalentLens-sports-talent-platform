@@ -1,201 +1,199 @@
 // =============================================================================
-// Data-access layer (JSON-file version).
+// Data-access layer (MongoDB version, Stage 7).
 //
 // The rest of the backend ONLY talks to data through the functions exported
-// here. In Stage 7 this file is replaced by a MongoDB version that exports the
-// same functions, so no route or service code has to change.
+// here. It replaced the JSON-file version with the SAME function names, so the
+// routes and services hardly changed.
 //
-// Every function is async (returns a Promise) because database calls are async.
-// Data is stored in storage/data/<collection>.json as an array of objects.
+// Every function returns plain objects with an `id` field (MongoDB calls it _id).
 // =============================================================================
-const fs = require("fs");
-const path = require("path");
-const crypto = require("crypto");
+const mongoose = require("mongoose");
 const config = require("../config");
+const { User, Athlete, Job, Result, Shortlist } = require("./models");
 
-// ---------- low-level helpers -------------------------------------------------
-function filePath(collection) {
-  return path.join(config.dataDir, `${collection}.json`);
+// ---------- connection ----------------------------------------------------------
+async function connect(uri = config.mongoUri) {
+  // Fail after 5 s instead of waiting forever if MongoDB isn't running.
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
+  // Make sure every index exists before we start (e.g. the unique email index).
+  await Promise.all([User, Athlete, Job, Result, Shortlist].map((model) => model.init()));
 }
 
-function readAll(collection) {
-  const file = filePath(collection);
-  if (!fs.existsSync(file)) return [];
-  return JSON.parse(fs.readFileSync(file, "utf8"));
+function disconnect() {
+  return mongoose.disconnect();
 }
 
-function writeAll(collection, items) {
-  fs.mkdirSync(config.dataDir, { recursive: true });
-  // Write to a temp file first, then rename: a crash mid-write can't corrupt the data.
-  const file = filePath(collection);
-  const tmp = `${file}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(items, null, 2));
-  fs.renameSync(tmp, file);
+function isConnected() {
+  return mongoose.connection.readyState === 1;
 }
 
-function newId() {
-  return crypto.randomUUID();
+// ---------- helpers ---------------------------------------------------------------
+// MongoDB document -> plain object with `id` instead of `_id`.
+function plain(doc) {
+  if (!doc) return null;
+  const { _id, ...rest } = typeof doc.toObject === "function" ? doc.toObject() : doc;
+  return { id: _id, ...rest };
 }
 
-function now() {
-  return new Date().toISOString();
+const plainList = (docs) => docs.map(plain);
+const after = { returnDocument: "after", runValidators: true }; // update options: return the NEW version
+
+// Exact text match ignoring upper/lower case, e.g. "kerala" matches "Kerala".
+function sameTextRegex(text) {
+  const escaped = String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^${escaped}$`, "i");
 }
 
-function insert(collection, data) {
-  const items = readAll(collection);
-  const item = { id: newId(), ...data, createdAt: now(), updatedAt: now() };
-  items.push(item);
-  writeAll(collection, items);
-  return item;
+// ---------- users (login accounts) ------------------------------------------------
+async function createUser(data) {
+  return plain(await User.create(data));
 }
 
-function updateById(collection, id, changes) {
-  const items = readAll(collection);
-  const index = items.findIndex((item) => item.id === id);
-  if (index === -1) return null;
-  items[index] = { ...items[index], ...changes, id, updatedAt: now() };
-  writeAll(collection, items);
-  return items[index];
+async function getUser(id) {
+  return plain(await User.findById(id).lean());
 }
 
-function findById(collection, id) {
-  return readAll(collection).find((item) => item.id === id) || null;
+// Includes passwordHash: only used by the login route.
+async function getUserByEmail(email) {
+  return plain(await User.findOne({ email: String(email).toLowerCase().trim() }).lean());
 }
 
-const sameText = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+async function updateUser(id, changes) {
+  return plain(await User.findByIdAndUpdate(id, changes, after).lean());
+}
 
-// ---------- athletes ----------------------------------------------------------
+// ---------- athletes ----------------------------------------------------------------
 async function createAthlete(data) {
-  return insert("athletes", data);
+  return plain(await Athlete.create(data));
 }
 
 async function getAthlete(id) {
-  return findById("athletes", id);
+  return plain(await Athlete.findById(id).lean());
 }
 
 async function listAthletes() {
-  return readAll("athletes");
+  return plainList(await Athlete.find().sort({ createdAt: 1 }).lean());
 }
 
 async function updateAthlete(id, changes) {
-  return updateById("athletes", id, changes);
+  return plain(await Athlete.findByIdAndUpdate(id, changes, after).lean());
 }
 
-// ---------- jobs (one per uploaded video) --------------------------------------
+// ---------- jobs ------------------------------------------------------------------------
 async function createJob(data) {
-  return insert("jobs", data);
+  return plain(await Job.create(data));
 }
 
 async function getJob(id) {
-  return findById("jobs", id);
+  return plain(await Job.findById(id).lean());
 }
 
 async function updateJob(id, changes) {
-  return updateById("jobs", id, changes);
+  return plain(await Job.findByIdAndUpdate(id, changes, after).lean());
 }
 
-// Jobs that were waiting or running when the server stopped.
+// Jobs that were waiting or running when the server stopped, oldest first.
 async function listUnfinishedJobs() {
-  return readAll("jobs")
-    .filter((job) => job.status === "queued" || job.status === "processing")
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return plainList(await Job.find({ status: { $in: ["queued", "processing"] } }).sort({ createdAt: 1 }).lean());
 }
 
-// ---------- results -----------------------------------------------------------
+// ---------- results ---------------------------------------------------------------------
 async function createResult(data) {
-  return insert("results", data);
+  return plain(await Result.create(data));
 }
 
 async function getResult(id) {
-  return findById("results", id);
+  return plain(await Result.findById(id).lean());
 }
 
 // An athlete's test history, newest first. testType is optional.
 async function listResultsByAthlete(athleteId, testType) {
-  return readAll("results")
-    .filter((r) => r.athleteId === athleteId && (!testType || r.testType === testType))
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const filter = { athleteId };
+  if (testType) filter.testType = testType;
+  return plainList(await Result.find(filter).sort({ createdAt: -1 }).lean());
+}
+
+function groupFilter({ testType, ageGroup, gender }) {
+  const filter = { testType };
+  if (ageGroup) filter.ageGroup = ageGroup;
+  if (gender) filter.gender = gender;
+  return filter;
 }
 
 // How many tests were taken for one test type (optionally by age group / gender).
-async function countResults({ testType, ageGroup, gender }) {
-  const results = readAll("results").filter(
-    (r) => r.testType === testType && (!ageGroup || r.ageGroup === ageGroup) && (!gender || r.gender === gender)
-  );
-  const scored = results.filter((r) => r.status === "ok").length;
-  return { total: results.length, scored, rejected: results.length - scored };
+async function countResults(filters) {
+  const filter = groupFilter(filters);
+  const [total, scored] = await Promise.all([
+    Result.countDocuments(filter),
+    Result.countDocuments({ ...filter, status: "ok" }),
+  ]);
+  return { total, scored, rejected: total - scored };
 }
 
 // Leaderboard: each athlete's BEST scored result for one test, with optional filters.
 // Ranked by percentile (fair across age groups and genders), then by score.
 // limit = Infinity returns everyone (used by analytics).
+//
+// This is an AGGREGATION PIPELINE: MongoDB runs the steps one after another,
+// like an assembly line, and only the final list is sent back to Node.
 async function getLeaderboard({ testType, ageGroup, gender, region, limit = 50 }) {
-  const results = readAll("results").filter(
-    (r) =>
-      r.status === "ok" &&
-      r.testType === testType &&
-      (!ageGroup || r.ageGroup === ageGroup) &&
-      (!gender || r.gender === gender) &&
-      (!region || sameText(r.region, region))
-  );
+  const match = { ...groupFilter({ testType, ageGroup, gender }), status: "ok" };
+  if (region) match.region = sameTextRegex(region);
 
-  // Keep only the best result per athlete (earliest one wins a tie).
-  const best = new Map();
-  for (const r of results) {
-    const current = best.get(r.athleteId);
-    if (!current || r.score > current.score || (r.score === current.score && r.createdAt < current.createdAt)) {
-      best.set(r.athleteId, r);
-    }
-  }
+  const pipeline = [
+    { $match: match },                                            // 1. only matching scored results
+    { $sort: { score: -1, createdAt: 1 } },                       // 2. best first (earliest wins a tie)
+    { $group: { _id: "$athleteId", best: { $first: "$$ROOT" } } }, // 3. keep each athlete's best
+    { $replaceRoot: { newRoot: "$best" } },
+    { $sort: { percentile: -1, score: -1, createdAt: 1 } },       // 4. rank
+  ];
+  if (Number.isFinite(limit)) pipeline.push({ $limit: limit });
+  pipeline.push({ $lookup: { from: "athletes", localField: "athleteId", foreignField: "_id", as: "athlete" } }); // 5. join
 
-  const athletes = new Map(readAll("athletes").map((a) => [a.id, a]));
-  return [...best.values()]
-    .sort((a, b) => b.percentile - a.percentile || b.score - a.score)
-    .slice(0, limit)
-    .map((r, i) => ({
-      rank: i + 1,
-      athleteId: r.athleteId,
-      name: athletes.get(r.athleteId)?.name || "Unknown",
-      isDemo: Boolean(athletes.get(r.athleteId)?.isDemo),
-      age: r.age,
-      gender: r.gender,
-      ageGroup: r.ageGroup,
-      region: r.region,
-      score: r.score,
-      percentile: r.percentile,
-      repCount: r.repCount,
-      goodRepCount: r.goodRepCount,
-      resultId: r.id,
-      testedAt: r.createdAt,
-    }));
+  const rows = await Result.aggregate(pipeline);
+  return rows.map((r, i) => ({
+    rank: i + 1,
+    athleteId: r.athleteId,
+    name: r.athlete[0]?.name || "Unknown",
+    isDemo: Boolean(r.athlete[0]?.isDemo),
+    age: r.age,
+    gender: r.gender,
+    ageGroup: r.ageGroup,
+    region: r.region,
+    score: r.score,
+    percentile: r.percentile,
+    repCount: r.repCount,
+    goodRepCount: r.goodRepCount,
+    resultId: r._id,
+    testedAt: r.createdAt,
+  }));
 }
 
-// ---------- coach shortlist ----------------------------------------------------
+// ---------- coach shortlist ----------------------------------------------------------------
 async function addToShortlist(data) {
-  return insert("shortlists", data);
+  return plain(await Shortlist.create(data));
 }
 
 async function findShortlistEntry(coachId, athleteId) {
-  return readAll("shortlists").find((s) => s.coachId === coachId && s.athleteId === athleteId) || null;
+  return plain(await Shortlist.findOne({ coachId, athleteId }).lean());
 }
 
 async function listShortlist(coachId) {
-  const athletes = new Map(readAll("athletes").map((a) => [a.id, a]));
-  return readAll("shortlists")
-    .filter((s) => s.coachId === coachId)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .map((s) => ({ ...s, athlete: athletes.get(s.athleteId) || null }));
+  const entries = await Shortlist.find({ coachId }).sort({ createdAt: -1 }).lean();
+  const athletes = await Athlete.find({ _id: { $in: entries.map((e) => e.athleteId) } }).lean();
+  const byId = new Map(athletes.map((a) => [a._id, plain(a)]));
+  return entries.map((e) => ({ ...plain(e), athlete: byId.get(e.athleteId) || null }));
 }
 
-async function removeFromShortlist(id) {
-  const items = readAll("shortlists");
-  const remaining = items.filter((s) => s.id !== id);
-  if (remaining.length === items.length) return false;
-  writeAll("shortlists", remaining);
-  return true;
+// Only removes the entry if it belongs to this coach.
+async function removeFromShortlist(id, coachId) {
+  const { deletedCount } = await Shortlist.deleteOne({ _id: id, coachId });
+  return deletedCount === 1;
 }
 
 module.exports = {
+  connect, disconnect, isConnected,
+  createUser, getUser, getUserByEmail, updateUser,
   createAthlete, getAthlete, listAthletes, updateAthlete,
   createJob, getJob, updateJob, listUnfinishedJobs,
   createResult, getResult, listResultsByAthlete, countResults, getLeaderboard,

@@ -60,7 +60,7 @@ const BADGES = [
 function getBadges(results) {
   const scored = results
     .filter((r) => r.status === "ok")
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
 
   return BADGES.map(({ earnedBy, ...badge }) => {
     const result = earnedBy(scored);

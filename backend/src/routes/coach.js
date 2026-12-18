@@ -1,21 +1,25 @@
-// Coach features:
+// Coach features (logged-in coaches only):
 //   GET    /api/leaderboard?testType=situp&ageGroup=14-17&gender=female&region=Kerala&limit=20
-//   GET    /api/shortlist?coachId=coach-1
-//   POST   /api/shortlist         body: { coachId, athleteId, note? }
+//   GET    /api/shortlist             - MY shortlist
+//   POST   /api/shortlist             body: { athleteId, note? }
 //   DELETE /api/shortlist/:id
 //   GET    /api/analytics?testType=situp&ageGroup=14-17&gender=female
-// (coachId is sent by the client for now; Stage 7 takes it from the logged-in user.)
+// The coach is always the logged-in user (req.user.id), never a value from the browser.
 const express = require("express");
 const config = require("../config");
 const db = require("../data");
 const AppError = require("../utils/AppError");
 const { AGE_GROUP_IDS } = require("../services/scoring");
-const { validateTestType, validateCoachId } = require("../utils/validation");
+const { validateTestType } = require("../utils/validation");
+const { requireAuth, requireRole } = require("../middleware/auth");
 const { getAnalytics } = require("../services/analytics");
 
 const leaderboardRouter = express.Router();
 const shortlistRouter = express.Router();
 const analyticsRouter = express.Router();
+for (const router of [leaderboardRouter, shortlistRouter, analyticsRouter]) {
+  router.use(requireAuth, requireRole("coach"));
+}
 
 // Shared checks for the optional ageGroup / gender filters.
 function validateGroupFilters({ ageGroup, gender }) {
@@ -41,13 +45,12 @@ leaderboardRouter.get("/", async (req, res) => {
 });
 
 shortlistRouter.get("/", async (req, res) => {
-  const coachId = validateCoachId(req.query.coachId);
-  res.json(await db.listShortlist(coachId));
+  res.json(await db.listShortlist(req.user.id));
 });
 
 shortlistRouter.post("/", async (req, res) => {
   const body = req.body || {};
-  const coachId = validateCoachId(body.coachId);
+  const coachId = req.user.id;
   const athlete = await db.getAthlete(body.athleteId);
   if (!athlete) throw new AppError(404, "athlete_not_found", "No athlete with that id.");
   if (await db.findShortlistEntry(coachId, athlete.id)) {
@@ -59,7 +62,7 @@ shortlistRouter.post("/", async (req, res) => {
 });
 
 shortlistRouter.delete("/:id", async (req, res) => {
-  const removed = await db.removeFromShortlist(req.params.id);
+  const removed = await db.removeFromShortlist(req.params.id, req.user.id);
   if (!removed) throw new AppError(404, "shortlist_entry_not_found", "No shortlist entry with that id.");
   res.status(204).end();
 });

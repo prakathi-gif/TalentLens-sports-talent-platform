@@ -3,9 +3,13 @@
 // The browser subscribes to one job:     socket.emit("job:subscribe", jobId)
 // and then receives these events:         job:queued, job:processing, job:done, job:failed
 // Each event's data: { jobId, status, position?, resultId?, error? }
+//
+// Login: the browser connects with  io(url, { auth: { token } }).  Athletes can only
+// watch their own jobs; coaches can watch any job.
 const { Server } = require("socket.io");
 const config = require("./config");
 const db = require("./data");
+const { verifyToken } = require("./services/auth");
 
 let io = null;
 
@@ -21,14 +25,27 @@ function jobEventData(job, extra = {}) {
 function initSocket(httpServer) {
   io = new Server(httpServer, { cors: { origin: config.corsOrigin } });
 
+  // Runs once per connection: refuse connections without a valid token.
+  io.use((socket, next) => {
+    try {
+      socket.data.userId = verifyToken(socket.handshake.auth?.token).sub;
+      next();
+    } catch {
+      next(new Error("not_logged_in"));
+    }
+  });
+
   io.on("connection", (socket) => {
     socket.on("job:subscribe", async (jobId) => {
       if (typeof jobId !== "string") return;
+      const [job, user] = await Promise.all([db.getJob(jobId), db.getUser(socket.data.userId)]);
+      if (!job || !user) return;
+      if (user.role !== "coach" && user.athleteId !== job.athleteId) return; // not your job
+
       socket.join(jobRoom(jobId));
       // Send the current status straight away, in case the job changed
       // before the browser subscribed (e.g. it's already done).
-      const job = await db.getJob(jobId);
-      if (job) socket.emit(`job:${job.status}`, jobEventData(job));
+      socket.emit(`job:${job.status}`, jobEventData(job));
     });
 
     socket.on("job:unsubscribe", (jobId) => socket.leave(jobRoom(jobId)));

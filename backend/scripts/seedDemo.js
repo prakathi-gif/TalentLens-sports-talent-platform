@@ -1,10 +1,11 @@
 // Adds DEMO athletes and results so the leaderboard and analytics have something to show.
-// Run:  npm run seed
+// Run:  npm run seed               (add demo data)
+//       npm run seed -- --remove   (delete all demo data again)
 // - Every demo athlete and result is marked isDemo: true (the app shows a "Demo" tag).
-// - Demo results have no videos.
+// - Demo athletes have no login account, and demo results have no videos.
 // - Running it twice does nothing the second time.
-// - To remove demo data: stop the backend and delete the backend\storage\data folder.
 const db = require("../src/data");
+const { Athlete, Result } = require("../src/data/models");
 const config = require("../src/config");
 const benchmarks = require("../src/data/benchmarks.json");
 const { getAgeGroup, calculatePercentile } = require("../src/services/scoring");
@@ -48,7 +49,16 @@ function makeReps(goodReps, badReps, testType) {
   return reps;
 }
 
+async function removeDemoData() {
+  const results = await Result.deleteMany({ isDemo: true });
+  const athletes = await Athlete.deleteMany({ isDemo: true });
+  console.log(`Removed ${athletes.deletedCount} demo athletes and ${results.deletedCount} demo results.`);
+}
+
 async function main() {
+  await db.connect();
+  if (process.argv.includes("--remove")) return removeDemoData();
+
   const existing = await db.listAthletes();
   if (existing.some((a) => a.isDemo)) {
     console.log("Demo data already exists - nothing to do.");
@@ -108,7 +118,9 @@ async function main() {
   console.log(`Added ${ATHLETE_COUNT} demo athletes and ${resultCount} demo results.`);
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+main()
+  .catch((err) => {
+    console.error(err.message);
+    process.exitCode = 1;
+  })
+  .finally(() => db.disconnect());
