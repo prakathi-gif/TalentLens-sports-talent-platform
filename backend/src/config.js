@@ -7,6 +7,11 @@ const ROOT = path.join(__dirname, "..");
 // Where videos and JSON data are kept. STORAGE_DIR lets tests use a separate folder.
 const STORAGE_DIR = process.env.STORAGE_DIR ? path.resolve(process.env.STORAGE_DIR) : path.join(ROOT, "storage");
 
+// "a.com, B.org" -> ["a.com", "b.org"]
+function list(text) {
+  return text.split(",").map((d) => d.trim().toLowerCase()).filter(Boolean);
+}
+
 module.exports = {
   port: Number(process.env.PORT || 5000),
 
@@ -80,12 +85,15 @@ module.exports = {
   coachVerification: {
     maxDocumentMb: 5,
     allowedDocumentExtensions: [".jpg", ".jpeg", ".png", ".webp", ".pdf"],
-    // Automatic check: a coach who proves they own an email at one of these organisations
-    // (by clicking a link sent to it) is verified at once. Sub-domains count too
-    // (e.g. "sai.gov.in" also allows "chennai.sai.gov.in"). Everyone else: the ID check.
-    // Change it with OFFICIAL_COACH_DOMAINS=sai.gov.in,myacademy.org (comma separated).
-    officialEmailDomains: (process.env.OFFICIAL_COACH_DOMAINS || "sai.gov.in")
-      .split(",").map((d) => d.trim().toLowerCase()).filter(Boolean),
+    // Email check, two levels. The coach clicks a link sent to the email (proves they own it).
+    // Sub-domains count too ("gov.in" also covers "tn.gov.in", "sdat.tn.gov.in").
+    // 1. SPORTS-ONLY organisations -> verified at once.
+    //    (Most SAI / ministry staff really use plain @gov.in or @nic.in addresses, so these
+    //    are the few endings that belong to sports bodies alone.)
+    officialEmailDomains: list(process.env.OFFICIAL_COACH_DOMAINS || "sai.gov.in,kheloindia.gov.in,lnipe.edu.in"),
+    // 2. GENERAL GOVERNMENT email (every government employee has one, not only coaches)
+    //    -> proves a real government person, then the admin approves with one command.
+    governmentEmailDomains: list(process.env.GOVERNMENT_EMAIL_DOMAINS || "gov.in,nic.in"),
     emailLinkMinutes: 30,   // the link in the email works for this long, once
   },
 

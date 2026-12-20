@@ -67,6 +67,12 @@ function register(name, role, extra = {}) {
   return api("POST", "/api/auth/register", { name, email, password: "smoke-pass-123", role, ...extra });
 }
 
+// No SMTP_HOST in the test: emails are saved in storage/dev-outbox. Read the link code from the newest one.
+function linkCodeSentTo(email) {
+  const file = fs.readdirSync(config.devOutboxDir).filter((f) => f.includes(email)).sort().pop();
+  return file && /token=([a-f0-9]+)/.exec(fs.readFileSync(path.join(config.devOutboxDir, file), "utf8"))?.[1];
+}
+
 // A coach sends their verification details. fake = a text file pretending to be a photo.
 const TINY_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
 function sendCoachId(token, { idNumber = "SAI-TN-2024-118", fake = false, noFile = false } = {}) {
@@ -180,10 +186,8 @@ async function main() {
   r = await api("POST", "/api/coach/verification/email", { workEmail }, emailCoachToken);
   check(r.status === 200 && r.body.emailLinkSentTo === workEmail && r.body.status === "unsubmitted",
     "an official email (@sai.gov.in) -> a link is emailed, not verified yet");
-  // No SMTP_HOST in the test: the email is saved in storage/dev-outbox. Read the link from it.
-  const mailFile = fs.readdirSync(config.devOutboxDir).filter((f) => f.includes(workEmail)).sort().pop();
-  const token = /token=([a-f0-9]+)/.exec(fs.readFileSync(path.join(config.devOutboxDir, mailFile), "utf8"))?.[1];
-  check(Boolean(token), "the email contains the one-time link", mailFile);
+  const token = linkCodeSentTo(workEmail);
+  check(Boolean(token), "the email contains the one-time link");
   r = await api("POST", "/api/coach/verification/email/confirm", { token: "0".repeat(64) });
   check(r.status === 400 && r.body.error === "invalid_link", "a made-up link code -> 400");
   r = await api("POST", "/api/coach/verification/email/confirm", { token });   // no login needed
@@ -195,6 +199,23 @@ async function main() {
   r = await register("Copy Coach", "coach");
   r = await api("POST", "/api/coach/verification/email", { workEmail }, r.body.token);
   check(r.status === 409 && r.body.error === "email_in_use", "another account can't reuse the same official email -> 409");
+
+  // Government email (@tn.gov.in, a state one): proves a real government person, the admin still approves.
+  r = await register("Gov Coach", "coach");
+  const govCoachToken = r.body.token;
+  const govCoachEmail = r.body.user.email;
+  const govEmail = `coach.${RUN}@sdat.tn.gov.in`;
+  r = await api("POST", "/api/coach/verification/email", { workEmail: govEmail }, govCoachToken);
+  check(r.status === 200 && r.body.emailLinkSentTo === govEmail, "a state government email (@sdat.tn.gov.in) is accepted -> link sent");
+  r = await api("POST", "/api/coach/verification/email/confirm", { token: linkCodeSentTo(govEmail) });
+  check(r.status === 200 && r.body.status === "pending" && r.body.level === "government",
+    "clicking the link -> email confirmed, but waits for the admin (not every government employee is a coach)");
+  r = await api("GET", "/api/leaderboard?testType=situp", null, govCoachToken);
+  check(r.status === 403, "...so still no athlete data until the admin approves");
+  await decideCoach(govCoachEmail, "approve");
+  r = await api("GET", "/api/coach/verification", null, govCoachToken);
+  check(r.body.status === "verified" && r.body.method === "government_email" && r.body.confirmedEmail === govEmail,
+    "admin approves -> verified by 'government email + admin'");
 
   r = await api("POST", "/api/auth/login", { email: athleteEmail, password: "wrong-password" });
   check(r.status === 401 && r.body.error === "invalid_credentials", "login with a wrong password -> 401");

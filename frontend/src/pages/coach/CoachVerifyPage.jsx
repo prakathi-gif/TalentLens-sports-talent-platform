@@ -1,6 +1,7 @@
 // Coach: prove you are a real coach. Until then, no athlete data is shown. Two ways:
-//   1. automatic: official email (e.g. @sai.gov.in) -> click the link in the email -> verified
-//   2. by hand:   ID photo -> the admin checks it
+//   1. sports-only email (e.g. @lnipe.edu.in) -> click the link in the email -> verified at once
+//   2. government email (e.g. @gov.in)        -> click the link -> the admin approves
+//   3. any other email                        -> ID photo -> the admin checks it
 //   not sent / rejected -> form (organisation, position, ID number, photo or PDF of the ID)
 //   pending             -> "waiting for the admin" + Check again
 //   verified            -> straight on to the leaderboard
@@ -52,15 +53,20 @@ export default function CoachVerifyPage() {
 
       {info.status === "pending" ? (
         <div className="card space-y-3 border-sky-200 bg-sky-50">
-          <p className="font-semibold text-sky-900">⏳ Thank you! The admin is checking your ID.</p>
+          <p className="font-semibold text-sky-900">
+            ⏳ Thank you! The admin is checking your {info.documentName ? "ID" : "details"}.
+          </p>
           <p className="text-sm text-sky-900">This is done by a person, so it can take a while.</p>
           <ul className="space-y-1 text-sm text-sky-900">
-            <li>Organisation: {info.organisation}</li>
-            <li>Position: {info.position}</li>
-            <li>ID number: {info.idNumber}</li>
-            <li>
-              ID file: {info.documentName} · sent {formatDate(info.submittedAt)}
-            </li>
+            {info.confirmedEmail && <li>✓ Government email confirmed: {info.confirmedEmail}</li>}
+            {info.organisation && <li>Organisation: {info.organisation}</li>}
+            {info.position && <li>Position: {info.position}</li>}
+            {info.idNumber && <li>ID number: {info.idNumber}</li>}
+            {info.documentName && (
+              <li>
+                ID file: {info.documentName} · sent {formatDate(info.submittedAt)}
+              </li>
+            )}
           </ul>
           <button type="button" className="btn-secondary" onClick={refresh}>
             Check again
@@ -88,7 +94,7 @@ function OfficialEmailBox({ info, onSent }) {
   const [workEmail, setWorkEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const domains = info.officialDomains.map((d) => "@" + d).join(", ");
+  const endings = (list) => list.map((d) => "@" + d).join(", ");
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -106,9 +112,16 @@ function OfficialEmailBox({ info, onSent }) {
     <form onSubmit={handleSubmit} className="card space-y-3 border-teal-200 bg-teal-50">
       <div>
         <h2 className="font-bold text-teal-900">⚡ Fastest: verify with your official email</h2>
-        <p className="text-sm text-teal-900">
-          Have an email at {domains}? We send a link to it. Click it and you are verified at once, no waiting for the admin.
-        </p>
+        <p className="text-sm text-teal-900">We send a link to it. Click the link to prove the email is yours.</p>
+        <ul className="mt-1 list-disc pl-5 text-sm text-teal-900">
+          <li>
+            Sports organisation email ({endings(info.officialDomains)}): <b>verified at once</b>.
+          </li>
+          <li>
+            Government email ({endings(info.governmentDomains)}, including state ones like @tn.gov.in): the admin then approves
+            quickly, because not every government employee is a coach.
+          </li>
+        </ul>
       </div>
       <ErrorMessage error={error} />
       {info.emailLinkSentTo && (
@@ -117,7 +130,7 @@ function OfficialEmailBox({ info, onSent }) {
         </p>
       )}
       <div className="flex gap-2">
-        <input type="email" className="input" required placeholder={`name${"@" + info.officialDomains[0]}`}
+        <input type="email" className="input" required placeholder="name@gov.in"
           value={workEmail} onChange={(e) => setWorkEmail(e.target.value)} aria-label="Official email" />
         <button className="btn-primary shrink-0" disabled={busy}>
           {busy && <Spinner className="h-4 w-4" />} {info.emailLinkSentTo ? "Send again" : "Send link"}

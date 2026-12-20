@@ -30,8 +30,9 @@ const coachVerificationSchema = new Schema(
     submittedAt: Date,
     reviewedAt: Date,
     note: { type: String, default: "" }, // admin's reason, shown to the coach
-    method: { type: String, enum: ["id_document", "official_email", null], default: null }, // how they were verified
-    workEmail: String,        // official email (automatic check)
+    method: { type: String, enum: ["id_document", "official_email", "government_email", null], default: null }, // how they were verified
+    workEmail: String,        // official / government email (email check)
+    emailConfirmedAt: Date,   // when they clicked the link (they really own workEmail)
     emailTokenHash: String,   // SHA-256 of the one-time link code (the code itself is never stored)
     emailTokenExpires: Date,
   },

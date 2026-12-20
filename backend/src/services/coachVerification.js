@@ -1,6 +1,7 @@
-// Coach verification. Two ways to become a verified coach:
-//   1. automatic: click a link sent to an official email (a domain in config.js)
-//   2. by hand:   send an ID photo, the admin checks it (scripts/coaches.js)
+// Coach verification. Ways to become a verified coach:
+//   1. sports-only email (e.g. @lnipe.edu.in): click the emailed link -> verified at once
+//   2. government email (e.g. @gov.in): click the link -> the admin approves (one command)
+//   3. any other email: send an ID photo -> the admin checks it (scripts/coaches.js)
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
@@ -9,10 +10,13 @@ const db = require("../data");
 
 const DECISIONS = { approve: "verified", reject: "rejected" };
 
-// Is this email at one of the official organisations? ("sai.gov.in" also allows "x.sai.gov.in")
-function isOfficialEmail(email) {
+// "official" (sports-only), "government" or null. ("gov.in" also matches "tn.gov.in".)
+function emailLevel(email) {
   const domain = String(email).split("@").pop().toLowerCase();
-  return config.coachVerification.officialEmailDomains.some((d) => domain === d || domain.endsWith("." + d));
+  const matches = (list) => list.some((d) => domain === d || domain.endsWith("." + d));
+  if (matches(config.coachVerification.officialEmailDomains)) return "official";
+  if (matches(config.coachVerification.governmentEmailDomains)) return "government";
+  return null;
 }
 
 // Only a hash of the link code is saved, so even someone reading the database can't use it.
@@ -32,13 +36,15 @@ async function decideCoach(email, decision, note = "") {
   const user = await db.getUserByEmail(email);
   if (!user || user.role !== "coach") throw new Error(`No coach account with the email ${email}`);
   if (decision === "approve" && user.coachVerification?.status !== "pending" && user.coachVerification?.status !== "rejected") {
-    throw new Error(`${email} has not sent their ID yet (status: ${user.coachVerification?.status || "unsubmitted"})`);
+    throw new Error(`${email} has not sent their ID or confirmed an email yet (status: ${user.coachVerification?.status || "unsubmitted"})`);
   }
+  const v = user.coachVerification;
+  const method = !v.documentFile && v.emailConfirmedAt ? "government_email" : "id_document";
 
   // A rejected coach can send a new ID. "reject" on a verified coach switches them off again.
   return db.updateUser(user.id, {
     "coachVerification.status": status,
-    ...(decision === "approve" ? { "coachVerification.method": "id_document" } : {}),
+    ...(decision === "approve" ? { "coachVerification.method": method } : {}),
     "coachVerification.reviewedAt": new Date(),
     "coachVerification.note": String(note).slice(0, 500),
   });
@@ -60,4 +66,4 @@ function looksLikeDocument(filePath) {
   );
 }
 
-module.exports = { decideCoach, documentPath, looksLikeDocument, isOfficialEmail, hashToken };
+module.exports = { decideCoach, documentPath, looksLikeDocument, emailLevel, hashToken };

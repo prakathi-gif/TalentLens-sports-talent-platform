@@ -3,9 +3,10 @@
 //   POST - send my details + a photo/scan of my coach ID (form fields:
 //          organisation, position, idNumber, document)
 //          The admin then approves or rejects with:  npm run coaches  (scripts/coaches.js)
-//   POST /email          { workEmail }  - AUTOMATIC check: email a one-time link to an
-//                                          official address (domains in config.js)
-//   POST /email/confirm  { token }      - the link was clicked: verified at once
+//   POST /email          { workEmail }  - email check: send a one-time link to a sports-only
+//                                          or government address (domains in config.js)
+//   POST /email/confirm  { token }      - the link was clicked: sports-only email -> verified
+//                                          at once; government email -> waits for the admin
 // Until approved, the coach sees NO athlete data (middleware/auth.js requireVerifiedCoach).
 const fs = require("fs");
 const path = require("path");
@@ -17,7 +18,7 @@ const db = require("../data");
 const AppError = require("../utils/AppError");
 const { requireAuth, requireRole } = require("../middleware/auth");
 const { uploadLimiter } = require("../middleware/rateLimits");
-const { looksLikeDocument, isOfficialEmail, hashToken } = require("../services/coachVerification");
+const { looksLikeDocument, emailLevel, hashToken } = require("../services/coachVerification");
 const { sendMail } = require("../services/mailer");
 const { EMAIL_PATTERN } = require("../utils/validation");
 
@@ -52,15 +53,20 @@ router.post("/email/confirm", async (req, res) => {
     throw new AppError(409, "email_in_use", "This official email is already used by another coach account.");
   }
 
+  // Sports-only email: verified now. Government email: a real government person, but not
+  // every one is a coach, so the admin still approves (npm run coaches).
+  const official = emailLevel(workEmail) === "official";
+  const status = official ? "verified" : user.coachVerification.status === "verified" ? "verified" : "pending";
   await db.updateUser(user.id, {
-    "coachVerification.status": "verified",
-    "coachVerification.method": "official_email",
-    "coachVerification.reviewedAt": new Date(),
-    "coachVerification.note": "",
+    "coachVerification.status": status,
+    "coachVerification.emailConfirmedAt": new Date(),
     "coachVerification.emailTokenHash": null,
     "coachVerification.emailTokenExpires": null,
+    ...(official
+      ? { "coachVerification.method": "official_email", "coachVerification.reviewedAt": new Date(), "coachVerification.note": "" }
+      : { "coachVerification.submittedAt": new Date() }),
   });
-  res.json({ status: "verified", workEmail });
+  res.json({ status, workEmail, level: official ? "official" : "government" });
 });
 
 router.use(requireAuth, requireRole("coach"));
@@ -80,8 +86,9 @@ function statusView(user) {
     method: v.method || null,
     // Automatic check: the official email a link was sent to (while the link still works).
     emailLinkSentTo: v.emailTokenExpires && new Date(v.emailTokenExpires) > new Date() ? v.workEmail : null,
-    workEmail: v.status === "verified" ? v.workEmail || null : null,
+    confirmedEmail: v.emailConfirmedAt ? v.workEmail || null : null, // they clicked the link
     officialDomains: config.coachVerification.officialEmailDomains,
+    governmentDomains: config.coachVerification.governmentEmailDomains,
   };
 }
 
@@ -122,6 +129,9 @@ router.post("/", uploadLimiter, uploadDocument, async (req, res) => {
         submittedAt: new Date(),
         reviewedAt: null,
         note: "",
+        // keep a government email they already confirmed (the admin sees both)
+        workEmail: user.coachVerification?.emailConfirmedAt ? user.coachVerification.workEmail : undefined,
+        emailConfirmedAt: user.coachVerification?.emailConfirmedAt || undefined,
       },
     });
     if (oldFile) fs.rm(path.join(config.coachIdsDir, oldFile), { force: true }, () => {});
@@ -138,10 +148,10 @@ router.post("/email", uploadLimiter, async (req, res) => {
   if (!EMAIL_PATTERN.test(workEmail) || workEmail.length > 200) {
     throw new AppError(400, "validation_error", "Please enter a valid email address.");
   }
-  if (!isOfficialEmail(workEmail)) {
+  if (!emailLevel(workEmail)) {
+    const endings = [...rules.officialEmailDomains, ...rules.governmentEmailDomains].map((d) => "@" + d).join(", ");
     throw new AppError(400, "not_official_email",
-      `Only emails at ${rules.officialEmailDomains.map((d) => "@" + d).join(", ")} are checked automatically. ` +
-      "Please send your ID below instead.");
+      `Only official emails (${endings}) can be checked by email. Please send your ID below instead.`);
   }
   const user = await db.getUser(req.user.id);
   if (user.coachVerification?.status === "verified") {
