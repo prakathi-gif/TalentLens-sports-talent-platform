@@ -1,6 +1,7 @@
 // /api/auth - sign up, log in, and "who am I?"
 //   POST /api/auth/register  body: { name, email, password, role }  -> { token, user }
-//   (A new coach sees no athlete data until the admin verifies their ID: routes/coachVerification.js)
+//   (A new coach sees no athlete data until verified: routes/coachVerification.js. If a coach signs
+//    up WITH an official email, e.g. ravi@gov.in, the verification link is emailed to it at once.)
 //   POST /api/auth/login     body: { email, password }                            -> { token, user }
 //   GET  /api/auth/me        header: Authorization: Bearer <token>                -> { user }
 const express = require("express");
@@ -10,6 +11,8 @@ const { requireAuth } = require("../middleware/auth");
 const { authLimiter } = require("../middleware/rateLimits");
 const { validateRegistration, validateLogin } = require("../utils/validation");
 const { hashPassword, checkPassword, createToken, publicUser } = require("../services/auth");
+const { emailLevel, sendEmailLink } = require("../services/coachVerification");
+const logger = require("../utils/logger");
 
 const router = express.Router();
 
@@ -26,7 +29,19 @@ router.post("/register", authLimiter, async (req, res) => {
     passwordHash: await hashPassword(password),
     coachVerification: role === "coach" ? { status: "unsubmitted" } : null,
   });
-  res.status(201).json({ token: createToken(user), user: publicUser(user) });
+
+  // A coach who signed up with an official email: send the verification link to it now.
+  // (If sending fails, they can still press "Send link" on the verify page.)
+  let emailLinkSentTo = null;
+  if (role === "coach" && emailLevel(email) && !(await db.isWorkEmailTaken(email, user.id))) {
+    try {
+      await sendEmailLink(user, email);
+      emailLinkSentTo = email;
+    } catch (err) {
+      logger.error("Could not send the coach email link", { email, err });
+    }
+  }
+  res.status(201).json({ token: createToken(user), user: publicUser(user), emailLinkSentTo });
 });
 
 router.post("/login", authLimiter, async (req, res) => {

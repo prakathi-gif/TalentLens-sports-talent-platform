@@ -200,7 +200,19 @@ async function main() {
   r = await api("POST", "/api/coach/verification/email", { workEmail }, r.body.token);
   check(r.status === 409 && r.body.error === "email_in_use", "another account can't reuse the same official email -> 409");
 
-  // Government email (@tn.gov.in, a state one): proves a real government person, the admin still approves.
+  // A coach who signs up WITH an official email gets the link at once (no need to type it again).
+  const signupEmail = `ravi.${RUN}@lnipe.edu.in`;
+  r = await api("POST", "/api/auth/register", { name: "Ravi", email: signupEmail, password: "smoke-pass-123", role: "coach" });
+  check(r.status === 201 && r.body.emailLinkSentTo === signupEmail, "coach signs up with an official email -> link emailed straight away");
+  const signupToken = r.body.token;
+  r = await api("POST", "/api/coach/verification/email/confirm", { token: linkCodeSentTo(signupEmail) });
+  check(r.status === 200 && r.body.status === "verified", "...click it -> verified (sports organisation email)");
+  r = await api("GET", "/api/leaderboard?testType=situp", null, signupToken);
+  check(r.status === 200, "...and sees the leaderboard");
+  r = await register("Gmail Coach", "coach");
+  check(r.status === 201 && r.body.emailLinkSentTo === null, "a coach signing up with a normal email gets no link (sends an ID instead)");
+
+  // Government email (@sdat.tn.gov.in, a state one): also verified at once by the link.
   r = await register("Gov Coach", "coach");
   const govCoachToken = r.body.token;
   const govCoachEmail = r.body.user.email;
@@ -208,14 +220,15 @@ async function main() {
   r = await api("POST", "/api/coach/verification/email", { workEmail: govEmail }, govCoachToken);
   check(r.status === 200 && r.body.emailLinkSentTo === govEmail, "a state government email (@sdat.tn.gov.in) is accepted -> link sent");
   r = await api("POST", "/api/coach/verification/email/confirm", { token: linkCodeSentTo(govEmail) });
-  check(r.status === 200 && r.body.status === "pending" && r.body.level === "government",
-    "clicking the link -> email confirmed, but waits for the admin (not every government employee is a coach)");
-  r = await api("GET", "/api/leaderboard?testType=situp", null, govCoachToken);
-  check(r.status === 403, "...so still no athlete data until the admin approves");
-  await decideCoach(govCoachEmail, "approve");
+  check(r.status === 200 && r.body.status === "verified" && r.body.level === "government",
+    "clicking the link -> verified at once (government email, no admin step)");
   r = await api("GET", "/api/coach/verification", null, govCoachToken);
-  check(r.body.status === "verified" && r.body.method === "government_email" && r.body.confirmedEmail === govEmail,
-    "admin approves -> verified by 'government email + admin'");
+  check(r.body.method === "government_email" && r.body.confirmedEmail === govEmail, "...recorded as 'government email'");
+  r = await api("GET", "/api/leaderboard?testType=situp", null, govCoachToken);
+  check(r.status === 200, "...and sees the leaderboard");
+  await decideCoach(govCoachEmail, "reject", "Not a coach");
+  r = await api("GET", "/api/leaderboard?testType=situp", null, govCoachToken);
+  check(r.status === 403, "the admin can still switch a wrong one off (reject) -> 403");
 
   r = await api("POST", "/api/auth/login", { email: athleteEmail, password: "wrong-password" });
   check(r.status === 401 && r.body.error === "invalid_credentials", "login with a wrong password -> 401");

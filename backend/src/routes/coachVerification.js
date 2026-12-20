@@ -5,8 +5,7 @@
 //          The admin then approves or rejects with:  npm run coaches  (scripts/coaches.js)
 //   POST /email          { workEmail }  - email check: send a one-time link to a sports-only
 //                                          or government address (domains in config.js)
-//   POST /email/confirm  { token }      - the link was clicked: sports-only email -> verified
-//                                          at once; government email -> waits for the admin
+//   POST /email/confirm  { token }      - the link was clicked: verified at once
 // Until approved, the coach sees NO athlete data (middleware/auth.js requireVerifiedCoach).
 const fs = require("fs");
 const path = require("path");
@@ -18,8 +17,7 @@ const db = require("../data");
 const AppError = require("../utils/AppError");
 const { requireAuth, requireRole } = require("../middleware/auth");
 const { uploadLimiter } = require("../middleware/rateLimits");
-const { looksLikeDocument, emailLevel, hashToken } = require("../services/coachVerification");
-const { sendMail } = require("../services/mailer");
+const { looksLikeDocument, emailLevel, hashToken, sendEmailLink } = require("../services/coachVerification");
 const { EMAIL_PATTERN } = require("../utils/validation");
 
 const rules = config.coachVerification;
@@ -53,20 +51,18 @@ router.post("/email/confirm", async (req, res) => {
     throw new AppError(409, "email_in_use", "This official email is already used by another coach account.");
   }
 
-  // Sports-only email: verified now. Government email: a real government person, but not
-  // every one is a coach, so the admin still approves (npm run coaches).
-  const official = emailLevel(workEmail) === "official";
-  const status = official ? "verified" : user.coachVerification.status === "verified" ? "verified" : "pending";
+  // Clicking the link proves they own the official email -> verified at once (no admin step).
+  const level = emailLevel(workEmail);
   await db.updateUser(user.id, {
-    "coachVerification.status": status,
+    "coachVerification.status": "verified",
+    "coachVerification.method": level === "official" ? "official_email" : "government_email",
     "coachVerification.emailConfirmedAt": new Date(),
+    "coachVerification.reviewedAt": new Date(),
+    "coachVerification.note": "",
     "coachVerification.emailTokenHash": null,
     "coachVerification.emailTokenExpires": null,
-    ...(official
-      ? { "coachVerification.method": "official_email", "coachVerification.reviewedAt": new Date(), "coachVerification.note": "" }
-      : { "coachVerification.submittedAt": new Date() }),
   });
-  res.json({ status, workEmail, level: official ? "official" : "government" });
+  res.json({ status: "verified", workEmail, level });
 });
 
 router.use(requireAuth, requireRole("coach"));
@@ -161,23 +157,7 @@ router.post("/email", uploadLimiter, async (req, res) => {
     throw new AppError(409, "email_in_use", "This official email is already used by another coach account.");
   }
 
-  const token = crypto.randomBytes(32).toString("hex");     // secret, only in the email
-  const expires = new Date(Date.now() + rules.emailLinkMinutes * 60 * 1000);
-  const link = { workEmail, emailTokenHash: hashToken(token), emailTokenExpires: expires };
-  // Old accounts may have no verification details yet: then create them.
-  const changes = user.coachVerification
-    ? Object.fromEntries(Object.entries(link).map(([k, v]) => [`coachVerification.${k}`, v]))
-    : { coachVerification: { status: "unsubmitted", ...link } };
-  const updated = await db.updateUser(user.id, changes);
-
-  await sendMail({
-    to: workEmail,
-    subject: "TalentLens: confirm you are a coach",
-    text:
-      `Hello ${user.name},\n\nClick this link to verify your TalentLens coach account:\n` +
-      `${config.appUrl}/coach/verify-email?token=${token}\n\n` +
-      `It works once, for ${rules.emailLinkMinutes} minutes. If you didn't ask for this, ignore this email.`,
-  });
+  const updated = await sendEmailLink(user, workEmail);
   res.json(statusView(updated));
 });
 

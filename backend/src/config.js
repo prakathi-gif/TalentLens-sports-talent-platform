@@ -85,14 +85,14 @@ module.exports = {
   coachVerification: {
     maxDocumentMb: 5,
     allowedDocumentExtensions: [".jpg", ".jpeg", ".png", ".webp", ".pdf"],
-    // Email check, two levels. The coach clicks a link sent to the email (proves they own it).
-    // Sub-domains count too ("gov.in" also covers "tn.gov.in", "sdat.tn.gov.in").
-    // 1. SPORTS-ONLY organisations -> verified at once.
+    // Email check: the coach clicks a link sent to the email (proves they own it) -> verified
+    // at once. Sub-domains count too ("gov.in" also covers "tn.gov.in", "sdat.tn.gov.in").
+    // 1. SPORTS-ONLY organisations.
     //    (Most SAI / ministry staff really use plain @gov.in or @nic.in addresses, so these
     //    are the few endings that belong to sports bodies alone.)
     officialEmailDomains: list(process.env.OFFICIAL_COACH_DOMAINS || "sai.gov.in,kheloindia.gov.in,lnipe.edu.in"),
-    // 2. GENERAL GOVERNMENT email (every government employee has one, not only coaches)
-    //    -> proves a real government person, then the admin approves with one command.
+    // 2. GENERAL GOVERNMENT email (my decision: also verified at once). Note: every government
+    //    employee has one, not only coaches - the admin can still switch anyone off (reject).
     governmentEmailDomains: list(process.env.GOVERNMENT_EMAIL_DOMAINS || "gov.in,nic.in"),
     emailLinkMinutes: 30,   // the link in the email works for this long, once
   },

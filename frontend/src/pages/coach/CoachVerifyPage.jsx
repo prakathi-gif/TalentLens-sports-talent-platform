@@ -1,7 +1,6 @@
 // Coach: prove you are a real coach. Until then, no athlete data is shown. Two ways:
-//   1. sports-only email (e.g. @lnipe.edu.in) -> click the link in the email -> verified at once
-//   2. government email (e.g. @gov.in)        -> click the link -> the admin approves
-//   3. any other email                        -> ID photo -> the admin checks it
+//   1. official email (e.g. @gov.in, @lnipe.edu.in) -> click the link in the email -> verified at once
+//   2. any other email                              -> ID photo -> the admin checks it
 //   not sent / rejected -> form (organisation, position, ID number, photo or PDF of the ID)
 //   pending             -> "waiting for the admin" + Check again
 //   verified            -> straight on to the leaderboard
@@ -112,16 +111,12 @@ function OfficialEmailBox({ info, onSent }) {
     <form onSubmit={handleSubmit} className="card space-y-3 border-teal-200 bg-teal-50">
       <div>
         <h2 className="font-bold text-teal-900">⚡ Fastest: verify with your official email</h2>
-        <p className="text-sm text-teal-900">We send a link to it. Click the link to prove the email is yours.</p>
-        <ul className="mt-1 list-disc pl-5 text-sm text-teal-900">
-          <li>
-            Sports organisation email ({endings(info.officialDomains)}): <b>verified at once</b>.
-          </li>
-          <li>
-            Government email ({endings(info.governmentDomains)}, including state ones like @tn.gov.in): the admin then approves
-            quickly, because not every government employee is a coach.
-          </li>
-        </ul>
+        <p className="text-sm text-teal-900">
+          TalentLens emails a link to it. Click the link and you are <b>verified at once</b>, no waiting for the admin.
+        </p>
+        <p className="mt-1 text-xs text-teal-900">
+          Accepted: {endings([...info.officialDomains, ...info.governmentDomains])} (state ones like @tn.gov.in too).
+        </p>
       </div>
       <ErrorMessage error={error} />
       {info.emailLinkSentTo && (

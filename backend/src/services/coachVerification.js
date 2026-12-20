@@ -1,12 +1,13 @@
 // Coach verification. Ways to become a verified coach:
-//   1. sports-only email (e.g. @lnipe.edu.in): click the emailed link -> verified at once
-//   2. government email (e.g. @gov.in): click the link -> the admin approves (one command)
-//   3. any other email: send an ID photo -> the admin checks it (scripts/coaches.js)
+//   1. official email (sports-only like @lnipe.edu.in, or government like @gov.in):
+//      click the link the app emails -> verified at once
+//   2. any other email: send an ID photo -> the admin checks it (scripts/coaches.js)
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const config = require("../config");
 const db = require("../data");
+const { sendMail } = require("./mailer");
 
 const DECISIONS = { approve: "verified", reject: "rejected" };
 
@@ -21,6 +22,33 @@ function emailLevel(email) {
 
 // Only a hash of the link code is saved, so even someone reading the database can't use it.
 const hashToken = (token) => crypto.createHash("sha256").update(String(token)).digest("hex");
+
+// Email a one-time link to workEmail (sent FROM the app's own email account, see mailer.js).
+// Used by the verify page and automatically at sign-up when the login email is official.
+async function sendEmailLink(user, workEmail) {
+  const rules = config.coachVerification;
+  const token = crypto.randomBytes(32).toString("hex");     // secret, only in the email
+  const link = {
+    workEmail,
+    emailTokenHash: hashToken(token),
+    emailTokenExpires: new Date(Date.now() + rules.emailLinkMinutes * 60 * 1000),
+  };
+  // Old accounts may have no verification details yet: then create them.
+  const changes = user.coachVerification
+    ? Object.fromEntries(Object.entries(link).map(([k, v]) => [`coachVerification.${k}`, v]))
+    : { coachVerification: { status: "unsubmitted", ...link } };
+  const updated = await db.updateUser(user.id, changes);
+
+  await sendMail({
+    to: workEmail,
+    subject: "TalentLens: confirm you are a coach",
+    text:
+      `Hello ${user.name},\n\nClick this link to verify your TalentLens coach account:\n` +
+      `${config.appUrl}/coach/verify-email?token=${token}\n\n` +
+      `It works once, for ${rules.emailLinkMinutes} minutes. If you didn't ask for this, ignore this email.`,
+  });
+  return updated;
+}
 
 // The full path of a coach's ID file on this computer (for the admin to open).
 function documentPath(user) {
@@ -66,4 +94,4 @@ function looksLikeDocument(filePath) {
   );
 }
 
-module.exports = { decideCoach, documentPath, looksLikeDocument, emailLevel, hashToken };
+module.exports = { decideCoach, documentPath, looksLikeDocument, emailLevel, hashToken, sendEmailLink };

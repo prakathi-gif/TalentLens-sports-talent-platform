@@ -97,8 +97,9 @@ export default function RegisterPage() {
 
         {isCoach && (
           <p className="rounded-lg bg-sky-50 p-3 text-xs text-sky-900">
-            Coaches can see athletes' details and videos, so after signing up you'll send your coach ID (a photo of your ID card or
-            certificate). The TalentLens admin checks it before you can see any athlete.
+            Coaches can see athletes' details and videos, so every coach is checked. <b>Fastest:</b> sign up with your official
+            email (e.g. name@gov.in): we email you a link at once, click it to verify. Other emails: send a photo of your coach ID
+            after signing up, and the TalentLens admin checks it.
           </p>
         )}
 

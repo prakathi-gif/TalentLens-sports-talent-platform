@@ -20,11 +20,11 @@ function show(user) {
   if (v.submittedAt) console.log(`    Sent:         ${new Date(v.submittedAt).toLocaleString()}`);
   if (v.note) console.log(`    Note:         ${v.note}`);
   if (v.emailConfirmedAt) {
-    const level = emailLevel(v.workEmail) === "official" ? "sports organisation" : "government - check they are a coach";
+    const level = emailLevel(v.workEmail) === "official" ? "sports organisation" : "government";
     console.log(`    Email:        ${v.workEmail}  CONFIRMED (${level})`);
   }
   if (v.method === "official_email") console.log(`    Verified by:  sports organisation email (automatic)`);
-  else if (v.method === "government_email") console.log(`    Verified by:  government email + admin`);
+  else if (v.method === "government_email") console.log(`    Verified by:  government email (automatic)`);
   else if (v.method === "id_document") console.log(`    Verified by:  ID check (admin)`);
 }
 
@@ -47,7 +47,7 @@ async function main() {
   console.log(command === "all" ? `${coaches.length} coach account(s):` : `${coaches.length} coach(es) waiting for an ID check:`);
   coaches.forEach(show);
   if (command === "pending" && coaches.length) {
-    console.log('\nOpen the ID file (or check the confirmed government email), then run:\n  npm run coaches -- approve <email>\n  npm run coaches -- reject <email> "reason"');
+    console.log('\nOpen the ID file, compare it with the details, then run:\n  npm run coaches -- approve <email>\n  npm run coaches -- reject <email> "reason"');
   }
 }
 
