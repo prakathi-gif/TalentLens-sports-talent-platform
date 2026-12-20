@@ -17,6 +17,23 @@ const id = { type: String, default: () => crypto.randomUUID() };
 const options = { timestamps: true, versionKey: false }; // adds createdAt + updatedAt
 
 // ---------- users (login accounts) --------------------------------------------
+// Coaches only: proof that they are a real coach, checked by the admin.
+//   unsubmitted -> pending (sent their ID) -> verified / rejected
+const coachVerificationSchema = new Schema(
+  {
+    status: { type: String, enum: ["unsubmitted", "pending", "verified", "rejected"], default: "unsubmitted" },
+    organisation: String,     // e.g. "SAI Training Centre, Chennai"
+    position: String,         // e.g. "Athletics coach"
+    idNumber: String,         // coaching licence / staff ID / certificate number
+    documentFile: String,     // file name in storage/coach-ids (private)
+    documentName: String,     // the original file name, for the admin
+    submittedAt: Date,
+    reviewedAt: Date,
+    note: { type: String, default: "" }, // admin's reason, shown to the coach
+  },
+  { _id: false }
+);
+
 const userSchema = new Schema(
   {
     _id: id,
@@ -25,6 +42,7 @@ const userSchema = new Schema(
     role: { type: String, enum: ["athlete", "coach"], required: true },
     name: { type: String, required: true, trim: true },
     athleteId: { type: String, default: null }, // athletes: their profile, once created
+    coachVerification: { type: coachVerificationSchema, default: null }, // coaches only
   },
   options
 );

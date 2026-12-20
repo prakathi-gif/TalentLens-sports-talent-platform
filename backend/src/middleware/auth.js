@@ -1,7 +1,8 @@
 // Route guards.
 //   requireAuth          - the request must have a valid login token
 //   requireRole("coach") - ...and the user must have this role
-//   assertCanViewAthlete - coaches see every athlete; an athlete only sees themself
+//   requireVerifiedCoach - a coach whose ID the admin has checked (athlete data is private)
+//   assertCanViewAthlete - verified coaches see every athlete; an athlete only sees themself
 const db = require("../data");
 const AppError = require("../utils/AppError");
 const { verifyToken, publicUser } = require("../services/auth");
@@ -33,9 +34,24 @@ function requireRole(role) {
   };
 }
 
+function notVerifiedError() {
+  return new AppError(403, "coach_not_verified",
+    "Your coach account is not verified yet. Send your coach ID for checking first.");
+}
+
+function requireVerifiedCoach(req, res, next) {
+  if (req.user?.role !== "coach") throw new AppError(403, "forbidden", "Only coaches can do this.");
+  if (req.user.coachStatus !== "verified") throw notVerifiedError();
+  next();
+}
+
 function assertCanViewAthlete(user, athleteId) {
-  if (user.role === "coach" || user.athleteId === athleteId) return;
+  if (user.role === "athlete" && user.athleteId === athleteId) return;
+  if (user.role === "coach") {
+    if (user.coachStatus === "verified") return;
+    throw notVerifiedError();
+  }
   throw new AppError(403, "forbidden", "You can only view your own data.");
 }
 
-module.exports = { requireAuth, requireRole, assertCanViewAthlete };
+module.exports = { requireAuth, requireRole, requireVerifiedCoach, assertCanViewAthlete };

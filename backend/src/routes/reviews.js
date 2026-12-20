@@ -1,4 +1,4 @@
-// Coach review of flagged results (Stage 10 cheat detection). Coaches only.
+// Coach review of flagged results (Stage 10 cheat detection). Verified coaches only.
 //   GET  /api/reviews?status=pending         - results waiting for a coach (also: approved / rejected)
 //   POST /api/reviews/:resultId              body: { decision: "approve" | "reject", note? }
 // Approve = the result counts (leaderboard, analytics, badges). Reject = it never counts.
@@ -6,10 +6,10 @@
 const express = require("express");
 const db = require("../data");
 const AppError = require("../utils/AppError");
-const { requireAuth, requireRole } = require("../middleware/auth");
+const { requireAuth, requireVerifiedCoach } = require("../middleware/auth");
 
 const router = express.Router();
-router.use(requireAuth, requireRole("coach"));
+router.use(requireAuth, requireVerifiedCoach);
 
 const STATUSES = ["pending", "approved", "rejected"];
 const DECISIONS = { approve: "approved", reject: "rejected" };

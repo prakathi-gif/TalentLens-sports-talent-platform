@@ -20,7 +20,7 @@ export default function Layout() {
   const navigate = useNavigate();
   let links = [];
   if (session?.role === "athlete" && session.athleteId) links = ATHLETE_LINKS;
-  if (session?.role === "coach") links = COACH_LINKS;
+  if (session?.role === "coach" && session.coachStatus === "verified") links = COACH_LINKS;
 
   function handleLogout() {
     logout();
@@ -67,6 +67,9 @@ export default function Layout() {
             <div className="ml-auto flex items-center gap-3 text-sm">
               <span className="hidden text-slate-500 sm:inline">
                 {session.name} · <span className="capitalize">{session.role}</span>
+                {session.role === "coach" && session.coachStatus === "verified" && (
+                  <span className="ml-1 rounded-full bg-teal-100 px-2 py-0.5 text-xs font-semibold text-teal-800">✓ Verified</span>
+                )}
               </span>
               <button onClick={handleLogout} className="rounded-lg px-3 py-1.5 font-medium text-slate-600 hover:bg-slate-100">
                 Log out

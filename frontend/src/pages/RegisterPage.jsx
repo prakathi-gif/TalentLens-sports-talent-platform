@@ -16,7 +16,6 @@ export default function RegisterPage() {
     name: "",
     email: "",
     password: "",
-    inviteCode: "",
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -31,9 +30,10 @@ export default function RegisterPage() {
     setBusy(true);
     setError(null);
     try {
-      const data = await api.register(isCoach ? form : { ...form, inviteCode: undefined });
+      const data = await api.register(form);
       login(data);
-      navigate(homePath(data.user), { replace: true }); // athletes go on to create their profile
+      // Athletes go on to create their profile, coaches to send their coach ID.
+      navigate(homePath(data.user), { replace: true });
     } catch (err) {
       setError(err);
       setBusy(false);
@@ -96,13 +96,10 @@ export default function RegisterPage() {
         </div>
 
         {isCoach && (
-          <div>
-            <label className="label" htmlFor="inviteCode">
-              Coach invite code
-            </label>
-            <input id="inviteCode" className="input" required value={form.inviteCode} onChange={update("inviteCode")} />
-            <p className="mt-1 text-xs text-slate-500">Coaches can see every athlete's results, so you need a code from the TalentLens admin.</p>
-          </div>
+          <p className="rounded-lg bg-sky-50 p-3 text-xs text-sky-900">
+            Coaches can see athletes' details and videos, so after signing up you'll send your coach ID (a photo of your ID card or
+            certificate). The TalentLens admin checks it before you can see any athlete.
+          </p>
         )}
 
         <button className="btn-primary w-full" disabled={busy}>

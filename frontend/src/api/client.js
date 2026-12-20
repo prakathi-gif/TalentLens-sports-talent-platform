@@ -42,8 +42,9 @@ async function request(method, path, body) {
   try {
     response = await fetch(API_URL + path, {
       method,
-      headers: { ...authHeaders(), ...(body ? { "Content-Type": "application/json" } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
+      // FormData (files) is sent as it is; everything else as JSON.
+      headers: { ...authHeaders(), ...(body && !(body instanceof FormData) ? { "Content-Type": "application/json" } : {}) },
+      body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
     });
   } catch {
     throw new ApiError(0, { message: "Cannot reach the server. Is the backend running?" });
@@ -86,6 +87,10 @@ export const api = {
   listShortlist: () => request("GET", "/api/shortlist"),
   addToShortlist: (data) => request("POST", "/api/shortlist", data),
   removeFromShortlist: (id) => request("DELETE", `/api/shortlist/${id}`),
+  // Coach verification (coach ID checked by the admin)
+  getCoachVerification: () => request("GET", "/api/coach/verification"),
+  sendCoachVerification: (formData) => request("POST", "/api/coach/verification", formData),
+
   // Stage 10: flagged results
   listReviews: (status) => request("GET", `/api/reviews?status=${status}`),
   reviewResult: (id, decision, note) => request("POST", `/api/reviews/${id}`, { decision, note }),

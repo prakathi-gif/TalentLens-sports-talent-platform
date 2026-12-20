@@ -13,7 +13,10 @@ function describe(err) {
 
   if (err instanceof multer.MulterError) {
     if (err.code === "LIMIT_FILE_SIZE") {
-      return { status: 413, code: "file_too_large", message: `Video is larger than ${config.maxUploadMb} MB.` };
+      // The coach ID upload has its own, smaller limit.
+      const max = err.field === "document" ? config.coachVerification.maxDocumentMb : config.maxUploadMb;
+      const what = err.field === "document" ? "The ID file" : "Video";
+      return { status: 413, code: "file_too_large", message: `${what} is larger than ${max} MB.` };
     }
     return { status: 400, code: "invalid_upload", message: err.message };
   }

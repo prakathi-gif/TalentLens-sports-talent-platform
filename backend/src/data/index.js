@@ -62,6 +62,14 @@ async function updateUser(id, changes) {
   return plain(await User.findByIdAndUpdate(id, changes, after).lean());
 }
 
+// Coaches, oldest first. status (optional): only coaches with this verification status.
+async function listCoaches(status) {
+  const filter = { role: "coach" };
+  if (status === "unsubmitted") filter.$or = [{ "coachVerification.status": "unsubmitted" }, { coachVerification: null }];
+  else if (status) filter["coachVerification.status"] = status;
+  return plainList(await User.find(filter).sort({ createdAt: 1 }).lean());
+}
+
 // ---------- athletes ----------------------------------------------------------------
 async function createAthlete(data) {
   return plain(await Athlete.create(data));
@@ -216,7 +224,7 @@ async function removeFromShortlist(id, coachId) {
 
 module.exports = {
   connect, disconnect, isConnected,
-  createUser, getUser, getUserByEmail, updateUser,
+  createUser, getUser, getUserByEmail, updateUser, listCoaches,
   createAthlete, getAthlete, listAthletes, updateAthlete,
   createJob, getJob, updateJob, listUnfinishedJobs, listJobsWithSameVideo,
   createResult, getResult, updateResult, listResultsByAthlete, countResults, getLeaderboard, listReviews,

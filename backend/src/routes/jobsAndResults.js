@@ -1,6 +1,6 @@
 // GET /api/jobs/:id     - status of an upload job (queued / processing / done / failed)
 // GET /api/results/:id  - one test result
-// Login required: athletes see their own, coaches see all.
+// Login required: athletes see their own, verified coaches see all.
 const express = require("express");
 const db = require("../data");
 const AppError = require("../utils/AppError");

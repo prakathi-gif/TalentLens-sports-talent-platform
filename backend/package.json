@@ -10,7 +10,8 @@
     "worker": "node src/worker.js",
     "smoke": "node scripts/smokeTest.js",
     "seed": "node scripts/seedDemo.js",
-    "migrate": "node scripts/migrateJsonToMongo.js"
+    "migrate": "node scripts/migrateJsonToMongo.js",
+    "coaches": "node scripts/coaches.js"
   },
   "engines": {
     "node": ">=20"

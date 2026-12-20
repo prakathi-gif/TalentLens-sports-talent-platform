@@ -1,4 +1,4 @@
-// Coach features (logged-in coaches only):
+// Coach features (logged-in, VERIFIED coaches only):
 //   GET    /api/leaderboard?testType=situp&ageGroup=14-17&gender=female&region=Kerala&limit=20
 //   GET    /api/shortlist             - MY shortlist
 //   POST   /api/shortlist             body: { athleteId, note? }
@@ -11,14 +11,14 @@ const db = require("../data");
 const AppError = require("../utils/AppError");
 const { AGE_GROUP_IDS } = require("../services/scoring");
 const { validateTestType } = require("../utils/validation");
-const { requireAuth, requireRole } = require("../middleware/auth");
+const { requireAuth, requireVerifiedCoach } = require("../middleware/auth");
 const { getAnalytics } = require("../services/analytics");
 
 const leaderboardRouter = express.Router();
 const shortlistRouter = express.Router();
 const analyticsRouter = express.Router();
 for (const router of [leaderboardRouter, shortlistRouter, analyticsRouter]) {
-  router.use(requireAuth, requireRole("coach"));
+  router.use(requireAuth, requireVerifiedCoach);
 }
 
 // Shared checks for the optional ageGroup / gender filters.

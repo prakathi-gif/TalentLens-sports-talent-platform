@@ -9,7 +9,10 @@ const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
 const { io } = require("socket.io-client");
-const config = require("../src/config"); // for the coach invite code in .env
+const config = require("../src/config");
+const db = require("../src/data");
+// The admin's "approve coach" step (npm run coaches -- approve) needs the database directly.
+const { decideCoach } = require("../src/services/coachVerification");
 
 const BASE = process.env.BACKEND_URL || "http://localhost:5000";
 const SAMPLES = path.join(__dirname, "..", "..", "cv-service", "samples");
@@ -63,6 +66,17 @@ function register(name, role, extra = {}) {
   return api("POST", "/api/auth/register", { name, email, password: "smoke-pass-123", role, ...extra });
 }
 
+// A coach sends their verification details. fake = a text file pretending to be a photo.
+const TINY_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
+function sendCoachId(token, { idNumber = "SAI-TN-2024-118", fake = false, noFile = false } = {}) {
+  const form = new FormData();
+  form.append("organisation", "SAI Training Centre, Chennai");
+  form.append("position", "Athletics coach");
+  form.append("idNumber", idNumber);
+  if (!noFile) form.append("document", new Blob([fake ? Buffer.from("not a picture") : TINY_PNG]), "coach-id.png");
+  return api("POST", "/api/coach/verification", form, token);
+}
+
 // Connect to Socket.io with a token. Resolves to the socket, or rejects with the error.
 function connectSocket(token) {
   return new Promise((resolve, reject) => {
@@ -94,6 +108,7 @@ function watchJob(socket, jobId, events) {
 }
 
 async function main() {
+  await db.connect(); // same database as the backend (MONGODB_URI)
   // --- basics ---
   let r;
   try {
@@ -127,13 +142,33 @@ async function main() {
   r = await register("Smoke Athlete", "athlete");
   check(r.status === 409 && r.body.error === "email_taken", "register the same email twice -> 409");
 
-  r = await register("Smoke Coach", "coach", { inviteCode: "wrong-code" });
-  check(r.status === 403 && r.body.error === "invalid_invite_code", "coach sign-up with a wrong invite code -> 403");
-
-  if (!config.auth.coachInviteCode) throw new Error("COACH_INVITE_CODE is empty in backend\\.env - set it to run this test.");
-  r = await register("Smoke Coach", "coach", { inviteCode: config.auth.coachInviteCode });
-  check(r.status === 201 && r.body.user.role === "coach", "coach sign-up with the invite code -> 201");
+  // --- coach sign-up + ID verification (no invite code) ---
+  r = await register("Smoke Coach", "coach");
+  check(r.status === 201 && r.body.user.role === "coach" && r.body.user.coachStatus === "unsubmitted",
+    "coach sign-up needs no invite code -> 201, status 'unsubmitted'");
   const coachToken = r.body.token;
+  const coachEmail = r.body.user.email;
+
+  r = await api("GET", "/api/leaderboard?testType=situp", null, coachToken);
+  check(r.status === 403 && r.body.error === "coach_not_verified", "an unverified coach can't see the leaderboard -> 403");
+  r = await api("GET", "/api/athletes", null, coachToken);
+  check(r.status === 403 && r.body.error === "coach_not_verified", "...or the athlete list -> 403");
+
+  r = await sendCoachId(coachToken, { idNumber: "", noFile: true });
+  check(r.status === 400 && r.body.details.length === 2, "verification without an ID number and ID photo -> 400");
+  r = await sendCoachId(coachToken, { fake: true });
+  check(r.status === 400 && r.body.details.some((d) => d.includes("real JPG")), "a fake 'photo' (text renamed to .png) is refused");
+  r = await sendCoachId(coachToken);
+  check(r.status === 200 && r.body.status === "pending" && r.body.idNumber === "SAI-TN-2024-118",
+    "the coach sends organisation, ID number and ID photo -> 'pending'");
+  r = await api("GET", "/api/leaderboard?testType=situp", null, coachToken);
+  check(r.status === 403, "still no athlete data while waiting for the admin");
+
+  await decideCoach(coachEmail, "approve");
+  r = await api("GET", "/api/auth/me", null, coachToken);
+  check(r.body.user.coachStatus === "verified", "after the admin approves it (npm run coaches -- approve) the coach is verified");
+  r = await sendCoachId(coachToken);
+  check(r.status === 409 && r.body.error === "already_verified", "a verified coach can't send another ID -> 409");
 
   r = await api("POST", "/api/auth/login", { email: athleteEmail, password: "wrong-password" });
   check(r.status === 401 && r.body.error === "invalid_credentials", "login with a wrong password -> 401");
@@ -293,14 +328,23 @@ async function main() {
   r = await api("GET", "/api/shortlist", null, coachToken);
   check(r.status === 200 && r.body.length === 1 && r.body[0].athlete.name === "Smoke Test Athlete", "GET /api/shortlist lists MY shortlist with athlete details");
 
-  r = await register("Other Coach", "coach", { inviteCode: config.auth.coachInviteCode });
+  r = await register("Other Coach", "coach");
   const otherCoachToken = r.body.token;
+  const otherCoachEmail = r.body.user.email;
+  await sendCoachId(otherCoachToken);
+  await decideCoach(otherCoachEmail, "approve");
   r = await api("GET", "/api/shortlist", null, otherCoachToken);
   check(r.status === 200 && r.body.length === 0, "another coach has an empty shortlist");
   r = await api("DELETE", `/api/shortlist/${entryId}`, null, otherCoachToken);
   check(r.status === 404, "another coach can't delete my shortlist entry -> 404");
   r = await api("DELETE", `/api/shortlist/${entryId}`, null, coachToken);
   check(r.status === 204, "DELETE /api/shortlist/:id removes it");
+
+  await decideCoach(otherCoachEmail, "reject", "Smoke test: access removed");
+  r = await api("GET", "/api/shortlist", null, otherCoachToken);
+  check(r.status === 403 && r.body.error === "coach_not_verified", "the admin can switch a coach off again (reject) -> 403");
+  r = await api("GET", "/api/coach/verification", null, otherCoachToken);
+  check(r.body.status === "rejected" && r.body.note === "Smoke test: access removed", "the coach sees the admin's reason");
 
   // --- cheat detection (Stage 10): another athlete uploads the SAME video file ---
   const copyRegion = `Smoke Region ${RUN}`; // unique, so the leaderboard filter only finds this run
@@ -356,4 +400,7 @@ main()
     console.error("FAIL:", err.message);
     process.exitCode = 1;
   })
-  .finally(() => tempFiles.forEach((f) => fs.rmSync(f, { force: true })));
+  .finally(() => {
+    tempFiles.forEach((f) => fs.rmSync(f, { force: true }));
+    return db.disconnect();
+  });

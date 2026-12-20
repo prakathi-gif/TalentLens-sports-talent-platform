@@ -26,8 +26,8 @@ module.exports = {
     jwtExpiresIn: process.env.JWT_EXPIRES_IN || "7d",
     bcryptRounds: 10,          // cost of hashing a password (higher = slower = harder to crack)
     minPasswordLength: 8,
-    // Coach sign-up needs this code. If it's empty, coach sign-up is turned off.
-    coachInviteCode: process.env.COACH_INVITE_CODE || "",
+    // Coaches sign up freely, but see NO athlete data until the admin checks their ID
+    // (see "Coach verification" below and scripts/coaches.js).
   },
 
   // Redis (Stage 8): holds the job queue and the rate-limit counters.
@@ -62,6 +62,7 @@ module.exports = {
   storageDir: STORAGE_DIR,
   uploadsDir: path.join(STORAGE_DIR, "uploads"),     // original videos
   annotatedDir: path.join(STORAGE_DIR, "annotated"), // videos with skeleton overlay
+  coachIdsDir: path.join(STORAGE_DIR, "coach-ids"),   // coaches' ID photos: PRIVATE, never served
   dataDir: path.join(STORAGE_DIR, "data"),           // old JSON data (read by npm run migrate)
 
   // Upload rules.
@@ -73,6 +74,12 @@ module.exports = {
   //   "totalReps" = every counted rep
   // (The vertical jump always uses the best jump height in cm.)
   scoreMetric: process.env.SCORE_METRIC || "goodReps",
+
+  // Coach verification: the proof a coach uploads (photo or scan of their ID / certificate).
+  coachVerification: {
+    maxDocumentMb: 5,
+    allowedDocumentExtensions: [".jpg", ".jpeg", ".png", ".webp", ".pdf"],
+  },
 
   // Stage 10 cheat detection. A flagged result is hidden from the leaderboard,
   // analytics and badges until a coach approves it.

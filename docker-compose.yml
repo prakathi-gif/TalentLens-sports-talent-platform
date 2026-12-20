@@ -9,7 +9,7 @@
 #   browser -> api (Express + Socket.io, :5050) -> mongo, redis
 #                 worker (BullMQ) -> cv-service (Python), mongo, redis
 #
-# Secrets (JWT_SECRET, COACH_INVITE_CODE) are read from backend/.env, never written here.
+# Secrets (JWT_SECRET) are read from backend/.env, never written here.
 name: talentlens
 
 # Settings shared by the api and worker containers (same image, different command).

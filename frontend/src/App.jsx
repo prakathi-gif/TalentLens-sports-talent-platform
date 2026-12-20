@@ -16,6 +16,7 @@ import AthleteDetailPage from "./pages/coach/AthleteDetailPage";
 import ShortlistPage from "./pages/coach/ShortlistPage";
 import AnalyticsPage from "./pages/coach/AnalyticsPage";
 import ReviewsPage from "./pages/coach/ReviewsPage";
+import CoachVerifyPage from "./pages/coach/CoachVerifyPage";
 
 export default function App() {
   return (
@@ -38,6 +39,7 @@ export default function App() {
         {/* Coach pages */}
         <Route element={<RequireRole role="coach" />}>
           <Route path="/coach" element={<Navigate to="/coach/leaderboard" replace />} />
+          <Route path="/coach/verify" element={<CoachVerifyPage />} />
           <Route path="/coach/leaderboard" element={<LeaderboardPage />} />
           <Route path="/coach/athletes/:athleteId" element={<AthleteDetailPage />} />
           <Route path="/coach/results/:resultId" element={<ResultPage viewer="coach" />} />

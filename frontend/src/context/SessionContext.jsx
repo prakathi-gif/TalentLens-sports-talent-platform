@@ -4,7 +4,8 @@
 // localStorage so a page refresh doesn't log you out, and give the token to the
 // API client, which sends it with every request.
 //
-// session = { token, id, email, name, role, athleteId } or null (logged out)
+// session = { token, id, email, name, role, athleteId, coachStatus } or null (logged out)
+// coachStatus (coaches only): unsubmitted / pending / verified / rejected
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { api, onUnauthorized, setAuthToken } from "../api/client";
 import { closeSocket } from "../api/socket";
@@ -72,7 +73,7 @@ export function useSession() {
 
 // Where a logged-in user's app starts.
 export function homePath(session) {
-  if (session?.role === "coach") return "/coach/leaderboard";
+  if (session?.role === "coach") return session.coachStatus === "verified" ? "/coach/leaderboard" : "/coach/verify";
   if (session?.role === "athlete") return session.athleteId ? "/athlete/tests" : "/athlete/profile";
   return "/";
 }

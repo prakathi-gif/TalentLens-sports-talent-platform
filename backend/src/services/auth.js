@@ -25,9 +25,21 @@ function verifyToken(token) {
   return jwt.verify(token, config.auth.jwtSecret);
 }
 
+// A coach's verification status ("unsubmitted" if they never sent their ID).
+function coachStatus(user) {
+  return user.role === "coach" ? user.coachVerification?.status || "unsubmitted" : null;
+}
+
 // The user fields that are safe to send to the browser (never the password hash).
 function publicUser(user) {
-  return { id: user.id, email: user.email, name: user.name, role: user.role, athleteId: user.athleteId || null };
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    role: user.role,
+    athleteId: user.athleteId || null,
+    coachStatus: coachStatus(user), // coaches: unsubmitted / pending / verified / rejected
+  };
 }
 
 module.exports = { hashPassword, checkPassword, createToken, verifyToken, publicUser };

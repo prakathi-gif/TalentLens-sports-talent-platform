@@ -5,7 +5,7 @@
 // Each event's data: { jobId, status, position?, resultId?, error?, attempts, lastError }
 //
 // Login: the browser connects with  io(url, { auth: { token } }).  Athletes can only
-// watch their own jobs; coaches can watch any job.
+// watch their own jobs; verified coaches can watch any job.
 const { Server } = require("socket.io");
 const config = require("./config");
 const db = require("./data");
@@ -50,7 +50,8 @@ function initSocket(httpServer) {
       try {
         const [job, user] = await Promise.all([db.getJob(jobId), db.getUser(socket.data.userId)]);
         if (!job || !user) return;
-        if (user.role !== "coach" && user.athleteId !== job.athleteId) return; // not your job
+        const verifiedCoach = user.role === "coach" && user.coachVerification?.status === "verified";
+        if (!verifiedCoach && user.athleteId !== job.athleteId) return; // not your job
 
         socket.join(jobRoom(jobId));
         // Send the current status straight away, in case the job changed

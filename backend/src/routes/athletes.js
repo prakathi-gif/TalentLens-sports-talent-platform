@@ -1,9 +1,9 @@
 // /api/athletes - athlete profiles, test history and badges. Login required.
-//   Athletes: create / view / edit their OWN profile.  Coaches: view every athlete.
+//   Athletes: create / view / edit their OWN profile.  Verified coaches: view every athlete.
 const express = require("express");
 const db = require("../data");
 const AppError = require("../utils/AppError");
-const { requireAuth, requireRole, assertCanViewAthlete } = require("../middleware/auth");
+const { requireAuth, requireRole, requireVerifiedCoach, assertCanViewAthlete } = require("../middleware/auth");
 const { validateAthlete, validateTestType } = require("../utils/validation");
 const { getBadges } = require("../services/badges");
 
@@ -25,8 +25,8 @@ router.post("/", requireRole("athlete"), async (req, res) => {
   res.status(201).json(athlete);
 });
 
-// List all athletes (coaches only)
-router.get("/", requireRole("coach"), async (req, res) => {
+// List all athletes (verified coaches only)
+router.get("/", requireVerifiedCoach, async (req, res) => {
   res.json(await db.listAthletes());
 });
 

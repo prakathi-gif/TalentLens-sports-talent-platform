@@ -60,7 +60,7 @@ function validateTestType(testType) {
 // Simple email check: something@something.something (no spaces).
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-// Sign-up form: { name, email, password, role, inviteCode? }
+// Sign-up form: { name, email, password, role }
 function validateRegistration(body) {
   const errors = [];
   const { minPasswordLength } = config.auth;
@@ -81,7 +81,6 @@ function validateRegistration(body) {
     email: body.email.trim().toLowerCase(),
     password: body.password,
     role: body.role,
-    inviteCode: typeof body.inviteCode === "string" ? body.inviteCode.trim() : "",
   };
 }
 
