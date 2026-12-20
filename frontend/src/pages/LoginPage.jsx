@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { api } from "../api/client";
 import { ErrorMessage, Spinner } from "../components/ui";
+import AuthShell from "../components/AuthShell";
 import { homePath, useSession } from "../context/SessionContext";
 
 export default function LoginPage() {
@@ -32,11 +33,9 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="mx-auto max-w-sm">
-      <h1 className="page-title">Log in</h1>
-      <p className="mb-5 text-sm text-slate-500">Welcome back to TalentLens.</p>
+    <AuthShell title="Log in" subtitle="Welcome back to TalentLens.">
 
-      <form onSubmit={handleSubmit} className="card space-y-4">
+      <form onSubmit={handleSubmit} className="space-y-4">
         <ErrorMessage error={error} />
         <div>
           <label className="label" htmlFor="email">
@@ -61,6 +60,6 @@ export default function LoginPage() {
           Create an account
         </Link>
       </p>
-    </div>
+    </AuthShell>
   );
 }

@@ -1,33 +1,71 @@
 @import "tailwindcss";
 
+/* Theme: one font for the whole app + brand colours used in gradients. */
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --color-ink: #0b1220;        /* deep navy for dark sections */
+  --color-energy: #f97316;     /* orange accent */
+}
+
+/* Soft coloured glow behind every page. */
+body {
+  background:
+    radial-gradient(60rem 30rem at 100% -10%, rgb(20 184 166 / 0.10), transparent 60%),
+    radial-gradient(50rem 25rem at -10% 10%, rgb(249 115 22 / 0.06), transparent 60%),
+    #f6f8fb;
+  background-attachment: fixed;
+}
+
 /* Small reusable styles, so pages don't repeat long class lists. */
 @layer components {
   .card {
-    @apply rounded-2xl border border-slate-200 bg-white p-5 shadow-sm;
+    @apply rounded-2xl border border-slate-200/80 bg-white/95 p-5 shadow-[0_1px_2px_rgb(15_23_42/0.04),0_8px_24px_-12px_rgb(15_23_42/0.12)];
+  }
+  .card-hover {
+    @apply transition duration-200 hover:-translate-y-0.5 hover:border-teal-300 hover:shadow-[0_18px_40px_-18px_rgb(13_148_136/0.45)];
   }
   .btn-primary,
   .btn-secondary,
   .btn-danger {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 font-semibold transition
-      disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 font-semibold transition duration-200
+      focus-visible:outline-none focus-visible:ring-4 disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-primary {
-    @apply bg-teal-700 text-white hover:bg-teal-800;
+    @apply bg-linear-to-r from-teal-600 to-emerald-500 text-white shadow-[0_8px_20px_-8px_rgb(13_148_136/0.7)]
+      hover:from-teal-700 hover:to-emerald-600 hover:shadow-[0_10px_24px_-8px_rgb(13_148_136/0.8)] focus-visible:ring-teal-200;
   }
   .btn-secondary {
-    @apply border border-slate-300 bg-white text-slate-700 hover:bg-slate-100;
+    @apply border border-slate-300 bg-white text-slate-700 shadow-sm hover:border-slate-400 hover:bg-slate-50 focus-visible:ring-slate-200;
   }
   .btn-danger {
-    @apply bg-rose-600 text-white hover:bg-rose-700;
+    @apply bg-rose-600 text-white shadow-sm hover:bg-rose-700 focus-visible:ring-rose-200;
   }
   .input {
-    @apply w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 outline-none
-      focus:border-teal-600 focus:ring-2 focus:ring-teal-100;
+    @apply w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 outline-none transition
+      placeholder:text-slate-400 focus:border-teal-500 focus:ring-4 focus:ring-teal-100;
   }
   .label {
-    @apply mb-1 block text-sm font-medium text-slate-600;
+    @apply mb-1 block text-sm font-semibold text-slate-700;
   }
   .page-title {
-    @apply mb-1 text-2xl font-bold text-slate-900;
+    @apply mb-1 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl;
   }
+  .gradient-text {
+    @apply bg-linear-to-r from-teal-500 via-emerald-400 to-lime-300 bg-clip-text text-transparent;
+  }
+  .eyebrow {
+    @apply inline-flex items-center gap-2 rounded-full border border-teal-200 bg-teal-50 px-3 py-1 text-xs font-bold uppercase tracking-wider text-teal-700;
+  }
+}
+
+/* Pages fade in gently. */
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.fade-up {
+  animation: fade-up 0.35s ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fade-up { animation: none; }
 }

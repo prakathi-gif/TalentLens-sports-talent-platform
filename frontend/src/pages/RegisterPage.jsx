@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { api } from "../api/client";
 import { ErrorMessage, Spinner } from "../components/ui";
+import AuthShell from "../components/AuthShell";
 import { homePath, useSession } from "../context/SessionContext";
 
 const MIN_PASSWORD = 8; // same rule as the backend
@@ -41,11 +42,9 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="mx-auto max-w-sm">
-      <h1 className="page-title">Create an account</h1>
-      <p className="mb-5 text-sm text-slate-500">It takes less than a minute.</p>
+    <AuthShell title="Create an account" subtitle="It takes less than a minute.">
 
-      <form onSubmit={handleSubmit} className="card space-y-4">
+      <form onSubmit={handleSubmit} className="space-y-4">
         <ErrorMessage error={error} />
 
         <fieldset>
@@ -114,6 +113,6 @@ export default function RegisterPage() {
           Log in
         </Link>
       </p>
-    </div>
+    </AuthShell>
   );
 }
