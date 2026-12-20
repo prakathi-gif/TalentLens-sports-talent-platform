@@ -62,14 +62,15 @@ def check_exercise(keypoints, selected):
     best = int(np.argmax(probabilities))
     predicted, confidence = str(model.classes_[best]), float(probabilities[best])
     sure = confidence >= config.ML_MIN_CONFIDENCE
+    # A label the model never learned (e.g. "jump" before there are jump videos) can't be checked.
+    known = selected in bundle["labels"]
 
     return {
         "predicted": predicted if sure else None,       # None = the model isn't sure
         "best_guess": predicted,
         "confidence": round(confidence, 3),
-        "matches_selected": (predicted == selected) if sure else None,
-        # Only labels the model knows: a label it never saw can't be checked.
-        "selected_is_known": selected in bundle["labels"],
+        "matches_selected": (predicted == selected) if (sure and known) else None,
+        "selected_is_known": known,
         "probabilities": {str(label): round(float(p), 3) for label, p in zip(model.classes_, probabilities)},
         "windows": len(X),
         "model_trained_at": bundle["trained_at"],

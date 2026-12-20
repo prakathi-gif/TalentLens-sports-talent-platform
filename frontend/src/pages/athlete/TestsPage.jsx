@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { api } from "../../api/client";
 import { ErrorMessage, Loading } from "../../components/ui";
 
-const ICONS = { situp: "🧘", pushup: "💪", squat: "🏋️" };
+const ICONS = { situp: "🧘", pushup: "💪", squat: "🏋️", jump: "🦘" };
 
 export default function TestsPage() {
   const [tests, setTests] = useState(null);

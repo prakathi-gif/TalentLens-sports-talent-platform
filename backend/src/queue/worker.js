@@ -13,6 +13,7 @@ const logger = require("../utils/logger");
 const { bullConnection } = require("../redis");
 const cvClient = require("../services/cvClient");
 const { getAgeGroup, calculatePercentile } = require("../services/scoring");
+const { buildReview } = require("../services/review");
 
 // The CV service's snake_case answer -> our camelCase result field.
 function toExerciseCheck(check) {
@@ -33,7 +34,7 @@ async function analyse(job, athlete) {
   if (!fs.existsSync(videoPath)) {
     throw Object.assign(new Error("The uploaded video file is missing."), { retryable: false });
   }
-  const cv = await cvClient.analyzeVideo(videoPath, job.testType);
+  const cv = await cvClient.analyzeVideo(videoPath, job.testType, athlete.heightCm);
 
   // 2. Copy the annotated video from the CV service into our own storage
   let annotatedVideoUrl = null;
@@ -44,12 +45,22 @@ async function analyse(job, athlete) {
   }
 
   // 3. Score it (only if the video passed the quality check)
+  //    Jump: the best jump height in cm (0 if no jump was found). Other tests: reps.
   const scored = cv.status === "ok";
-  const score = scored ? (config.scoreMetric === "totalReps" ? cv.rep_count : cv.good_rep_count) : null;
+  const isJump = job.testType === "jump";
+  const scoreMetric = isJump ? "bestJumpCm" : config.scoreMetric;
+  let score = null;
+  if (scored) {
+    if (isJump) score = cv.best_jump_cm ?? 0;
+    else score = scoreMetric === "totalReps" ? cv.rep_count : cv.good_rep_count;
+  }
   const ageGroup = getAgeGroup(athlete.age);
   const percentile = scored ? calculatePercentile(job.testType, athlete.gender, ageGroup, score) : null;
 
-  // 4. Save the result. Age, gender and region are copied in, so the
+  // 4. Cheat checks (Stage 10): the CV service's reasons + our own (duplicate video, unusual score).
+  const review = await buildReview({ cv, job, athlete, ageGroup, score });
+
+  // 5. Save the result. Age, gender and region are copied in, so the
   //    leaderboard shows the athlete's details at the time of the test.
   return db.createResult({
     jobId: job.id,
@@ -60,7 +71,7 @@ async function analyse(job, athlete) {
     repCount: cv.rep_count,
     goodRepCount: cv.good_rep_count,
     score,
-    scoreMetric: config.scoreMetric,
+    scoreMetric,
     percentile,
     age: athlete.age,
     ageGroup,
@@ -73,10 +84,14 @@ async function analyse(job, athlete) {
       minAngle: r.min_angle,
       goodForm: r.good_form,
       feedback: r.feedback,
+      flightTimeS: r.flight_time_s,       // jump only (undefined otherwise)
+      heightCm: r.height_cm,
+      heightByBodyCm: r.height_by_body_cm ?? undefined,
     })),
     summaryFeedback: cv.summary_feedback.map((f) => ({ message: f.message, repsAffected: f.reps_affected })),
     quality: { passed: cv.quality.passed, reasons: cv.quality.reasons, stats: cv.quality.stats },
     exerciseCheck: toExerciseCheck(cv.exercise_check),
+    review,
     originalVideoUrl: `/media/uploads/${job.videoFile}`,
     annotatedVideoUrl,
   });
@@ -99,7 +114,7 @@ async function processJob(bullJob) {
 
     const result = await analyse(job, athlete);
     await db.updateJob(jobId, { status: "done", resultId: result.id, lastError: null, finishedAt: new Date() });
-    logger.info("Job done", { jobId, result: result.status, score: result.score, percentile: result.percentile });
+    logger.info("Job done", { jobId, result: result.status, score: result.score, percentile: result.percentile, review: result.review.status });
   } catch (err) {
     // Some problems won't go away by trying again (e.g. a broken video): stop at once.
     const permanent = err.retryable === false;

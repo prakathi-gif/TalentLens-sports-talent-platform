@@ -12,6 +12,7 @@ const COACH_LINKS = [
   { to: "/coach/leaderboard", label: "Leaderboard" },
   { to: "/coach/shortlist", label: "Shortlist" },
   { to: "/coach/analytics", label: "Analytics" },
+  { to: "/coach/reviews", label: "Review" },
 ];
 
 export default function Layout() {

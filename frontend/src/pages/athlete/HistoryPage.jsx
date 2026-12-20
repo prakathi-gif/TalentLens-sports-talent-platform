@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { api } from "../../api/client";
 import Badges from "../../components/Badges";
-import { ErrorMessage, Loading, PercentileBadge, TEST_NAMES, formatDate } from "../../components/ui";
+import { ErrorMessage, Loading, PercentileBadge, ReviewTag, ScoreText, TEST_NAMES, countsForRanking, formatDate } from "../../components/ui";
 import { useSession } from "../../context/SessionContext";
 
 export default function HistoryPage() {
@@ -21,10 +21,10 @@ export default function HistoryPage() {
   if (error) return <ErrorMessage error={error} />;
   if (!results) return <Loading />;
 
-  // Best scored result per test type.
+  // Best scored result per test type (results waiting for a coach don't count yet).
   const best = {};
   for (const r of results) {
-    if (r.status === "ok" && (!best[r.testType] || r.score > best[r.testType].score)) best[r.testType] = r;
+    if (r.status === "ok" && countsForRanking(r) && (!best[r.testType] || r.score > best[r.testType].score)) best[r.testType] = r;
   }
   const shown = filter ? results.filter((r) => r.testType === filter) : results;
 
@@ -46,11 +46,14 @@ export default function HistoryPage() {
       </div>
 
       {Object.keys(best).length > 0 && (
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {Object.values(best).map((r) => (
             <Link key={r.testType} to={`/athlete/results/${r.id}`} className="card hover:border-teal-400">
               <p className="text-sm text-slate-500">Best {TEST_NAMES[r.testType]}</p>
-              <p className="text-3xl font-extrabold">{r.score}</p>
+              <p className="text-3xl font-extrabold">
+                {r.score}
+                {r.testType === "jump" && <span className="text-lg font-semibold text-slate-500"> cm</span>}
+              </p>
               <PercentileBadge percentile={r.percentile} />
             </Link>
           ))}
@@ -82,10 +85,9 @@ export default function HistoryPage() {
                 </div>
                 {r.status === "ok" ? (
                   <>
-                    <span className="text-sm text-slate-600">
-                      <b>{r.goodRepCount}</b> good / {r.repCount} reps
-                    </span>
+                    <ScoreText result={r} />
                     <PercentileBadge percentile={r.percentile} />
+                    <ReviewTag review={r.review} />
                   </>
                 ) : (
                   <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800">Re-record needed</span>

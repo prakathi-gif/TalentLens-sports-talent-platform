@@ -4,7 +4,7 @@ const fs = require("fs");
 const express = require("express");
 const db = require("../data");
 const AppError = require("../utils/AppError");
-const { uploadVideo } = require("../middleware/upload");
+const { uploadVideo, hashFile } = require("../middleware/upload");
 const { validateTestType } = require("../utils/validation");
 const { requireAuth, requireRole } = require("../middleware/auth");
 const { uploadLimiter } = require("../middleware/rateLimits");
@@ -29,6 +29,7 @@ router.post("/", requireAuth, requireRole("athlete"), uploadLimiter, uploadVideo
       videoFile: req.file.filename,
       originalName: req.file.originalname,
       sizeBytes: req.file.size,
+      videoHash: await hashFile(req.file.path),
       status: "queued",
       resultId: null,
       error: null,

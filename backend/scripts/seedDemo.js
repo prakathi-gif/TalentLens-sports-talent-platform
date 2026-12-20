@@ -83,9 +83,12 @@ async function main() {
     for (const testType of tests) {
       const ageGroup = getAgeGroup(age);
       const median = benchmarks.tests[testType][gender][ageGroup]["50"];
-      const goodReps = Math.max(1, Math.round(median * (0.35 + random() * 1.35))); // weak to excellent
-      const badReps = between(0, 4);
+      const isJump = testType === "jump";
+      const goodReps = isJump ? 3 : Math.max(1, Math.round(median * (0.35 + random() * 1.35))); // weak to excellent
+      const badReps = isJump ? 0 : between(0, 4);
       const reps = makeReps(goodReps, badReps, testType);
+      // Jump score = best height in cm (weak to excellent), the others = good reps.
+      const score = isJump ? Math.round(median * (0.6 + random() * 0.8)) : goodReps;
 
       const summary = {};
       reps.forEach((r) => r.feedback.forEach((m) => (summary[m] = (summary[m] || 0) + 1)));
@@ -98,9 +101,9 @@ async function main() {
         message: null,
         repCount: goodReps + badReps,
         goodRepCount: goodReps,
-        score: goodReps,
-        scoreMetric: "goodReps",
-        percentile: calculatePercentile(testType, gender, ageGroup, goodReps),
+        score,
+        scoreMetric: isJump ? "bestJumpCm" : "goodReps",
+        percentile: calculatePercentile(testType, gender, ageGroup, score),
         age,
         ageGroup,
         gender,

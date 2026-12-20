@@ -56,6 +56,7 @@ const jobSchema = new Schema(
     videoFile: String,
     originalName: String,
     sizeBytes: Number,
+    videoHash: { type: String, default: null }, // SHA-256 of the file: finds the same video uploaded twice (Stage 10)
     status: { type: String, enum: ["queued", "processing", "done", "failed"], default: "queued" },
     resultId: { type: String, default: null },
     error: { type: String, default: null },     // why it failed (final)
@@ -67,10 +68,28 @@ const jobSchema = new Schema(
   options
 );
 jobSchema.index({ status: 1, createdAt: 1 }); // "unfinished jobs, oldest first" after a restart
+jobSchema.index({ videoHash: 1 });             // duplicate video check
 
 // ---------- results ---------------------------------------------------------------
 const repSchema = new Schema(
-  { rep: Number, startTimeS: Number, endTimeS: Number, minAngle: Number, goodForm: Boolean, feedback: [String] },
+  {
+    rep: Number, startTimeS: Number, endTimeS: Number, minAngle: Number, goodForm: Boolean, feedback: [String],
+    // Vertical jump only (Stage 10)
+    flightTimeS: Number, heightCm: Number, heightByBodyCm: Number,
+  },
+  { _id: false }
+);
+
+// Stage 10: cheat detection. "none" = nothing suspicious. "pending" = waiting for a coach.
+const reviewSchema = new Schema(
+  {
+    status: { type: String, enum: ["none", "pending", "approved", "rejected"], default: "none" },
+    reasons: [{ _id: false, code: String, message: String }],
+    reviewedBy: { type: String, default: null },     // coach user id
+    reviewedByName: { type: String, default: null },
+    reviewedAt: { type: Date, default: null },
+    note: { type: String, default: "" },
+  },
   { _id: false }
 );
 
@@ -97,6 +116,7 @@ const resultSchema = new Schema(
     quality: Schema.Types.Mixed, // { passed, reasons, stats } straight from the CV service
     // Stage 9: my trained model's opinion of WHICH exercise is in the video (null if no model)
     exerciseCheck: { type: Schema.Types.Mixed, default: null },
+    review: { type: reviewSchema, default: () => ({}) },
     originalVideoUrl: { type: String, default: null },
     annotatedVideoUrl: { type: String, default: null },
     isDemo: { type: Boolean, default: false },
@@ -105,6 +125,7 @@ const resultSchema = new Schema(
 );
 resultSchema.index({ athleteId: 1, createdAt: -1 });           // an athlete's history, newest first
 resultSchema.index({ testType: 1, status: 1, score: -1 });     // leaderboard + analytics
+resultSchema.index({ "review.status": 1, createdAt: 1 });      // coach review list
 
 // ---------- coach shortlists --------------------------------------------------------
 const shortlistSchema = new Schema(

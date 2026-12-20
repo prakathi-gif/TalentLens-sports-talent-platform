@@ -86,6 +86,9 @@ export const api = {
   listShortlist: () => request("GET", "/api/shortlist"),
   addToShortlist: (data) => request("POST", "/api/shortlist", data),
   removeFromShortlist: (id) => request("DELETE", `/api/shortlist/${id}`),
+  // Stage 10: flagged results
+  listReviews: (status) => request("GET", `/api/reviews?status=${status}`),
+  reviewResult: (id, decision, note) => request("POST", `/api/reviews/${id}`, { decision, note }),
 };
 
 // { testType: "situp", gender: "" } -> "testType=situp" (empty values are left out)

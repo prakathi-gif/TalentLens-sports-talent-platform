@@ -34,4 +34,15 @@ const uploadVideo = multer({
   limits: { fileSize: config.maxUploadMb * 1024 * 1024, files: 1 },
 }).single("video"); // the form field must be called "video"
 
-module.exports = { uploadVideo };
+// SHA-256 fingerprint of a file. Two identical files always get the same hash (Stage 10).
+function hashFile(filePath) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash("sha256");
+    fs.createReadStream(filePath)
+      .on("data", (chunk) => hash.update(chunk))
+      .on("end", () => resolve(hash.digest("hex")))
+      .on("error", reject);
+  });
+}
+
+module.exports = { uploadVideo, hashFile };

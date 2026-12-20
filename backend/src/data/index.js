@@ -92,6 +92,12 @@ async function updateJob(id, changes) {
   return plain(await Job.findByIdAndUpdate(id, changes, after).lean());
 }
 
+// Other jobs with exactly the same video file (Stage 10 duplicate check), oldest first.
+async function listJobsWithSameVideo(videoHash, exceptJobId) {
+  if (!videoHash) return [];
+  return plainList(await Job.find({ videoHash, _id: { $ne: exceptJobId } }).sort({ createdAt: 1 }).lean());
+}
+
 // Jobs that were waiting or running when the server stopped, oldest first.
 async function listUnfinishedJobs() {
   return plainList(await Job.find({ status: { $in: ["queued", "processing"] } }).sort({ createdAt: 1 }).lean());
@@ -105,6 +111,22 @@ async function createResult(data) {
 async function getResult(id) {
   return plain(await Result.findById(id).lean());
 }
+
+async function updateResult(id, changes) {
+  return plain(await Result.findByIdAndUpdate(id, changes, after).lean());
+}
+
+// Results waiting for a coach (or already decided), oldest first, with the athlete's name.
+async function listReviews(status, limit = 100) {
+  const results = await Result.find({ "review.status": status }).sort({ createdAt: 1 }).limit(limit).lean();
+  const athletes = await Athlete.find({ _id: { $in: results.map((r) => r.athleteId) } }).lean();
+  const byId = new Map(athletes.map((a) => [a._id, a]));
+  return results.map((r) => ({ ...plain(r), athlete: { id: r.athleteId, name: byId.get(r.athleteId)?.name || "Unknown" } }));
+}
+
+// Flagged results that a coach hasn't approved don't count for rankings (Stage 10).
+// Old results without a review field count as normal.
+const COUNTS_FOR_RANKING = { "review.status": { $nin: ["pending", "rejected"] } };
 
 // An athlete's test history, newest first. testType is optional.
 async function listResultsByAthlete(athleteId, testType) {
@@ -123,11 +145,12 @@ function groupFilter({ testType, ageGroup, gender }) {
 // How many tests were taken for one test type (optionally by age group / gender).
 async function countResults(filters) {
   const filter = groupFilter(filters);
-  const [total, scored] = await Promise.all([
+  const [total, scored, needsReview] = await Promise.all([
     Result.countDocuments(filter),
     Result.countDocuments({ ...filter, status: "ok" }),
+    Result.countDocuments({ ...filter, "review.status": "pending" }),
   ]);
-  return { total, scored, rejected: total - scored };
+  return { total, scored, rejected: total - scored, needsReview };
 }
 
 // Leaderboard: each athlete's BEST scored result for one test, with optional filters.
@@ -137,7 +160,7 @@ async function countResults(filters) {
 // This is an AGGREGATION PIPELINE: MongoDB runs the steps one after another,
 // like an assembly line, and only the final list is sent back to Node.
 async function getLeaderboard({ testType, ageGroup, gender, region, limit = 50 }) {
-  const match = { ...groupFilter({ testType, ageGroup, gender }), status: "ok" };
+  const match = { ...groupFilter({ testType, ageGroup, gender }), status: "ok", ...COUNTS_FOR_RANKING };
   if (region) match.region = sameTextRegex(region);
 
   const pipeline = [
@@ -195,7 +218,7 @@ module.exports = {
   connect, disconnect, isConnected,
   createUser, getUser, getUserByEmail, updateUser,
   createAthlete, getAthlete, listAthletes, updateAthlete,
-  createJob, getJob, updateJob, listUnfinishedJobs,
-  createResult, getResult, listResultsByAthlete, countResults, getLeaderboard,
+  createJob, getJob, updateJob, listUnfinishedJobs, listJobsWithSameVideo,
+  createResult, getResult, updateResult, listResultsByAthlete, countResults, getLeaderboard, listReviews,
   addToShortlist, findShortlistEntry, listShortlist, removeFromShortlist,
 };

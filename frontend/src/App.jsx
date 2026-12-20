@@ -15,6 +15,7 @@ import LeaderboardPage from "./pages/coach/LeaderboardPage";
 import AthleteDetailPage from "./pages/coach/AthleteDetailPage";
 import ShortlistPage from "./pages/coach/ShortlistPage";
 import AnalyticsPage from "./pages/coach/AnalyticsPage";
+import ReviewsPage from "./pages/coach/ReviewsPage";
 
 export default function App() {
   return (
@@ -42,6 +43,7 @@ export default function App() {
           <Route path="/coach/results/:resultId" element={<ResultPage viewer="coach" />} />
           <Route path="/coach/shortlist" element={<ShortlistPage />} />
           <Route path="/coach/analytics" element={<AnalyticsPage />} />
+          <Route path="/coach/reviews" element={<ReviewsPage />} />
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />

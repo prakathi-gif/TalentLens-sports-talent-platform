@@ -5,7 +5,9 @@
 // every endpoint, including who is allowed to see what.
 // (Stage 12 adds proper Jest + Supertest tests.)
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
+const crypto = require("crypto");
 const { io } = require("socket.io-client");
 const config = require("../src/config"); // for the coach invite code in .env
 
@@ -13,10 +15,23 @@ const BASE = process.env.BACKEND_URL || "http://localhost:5000";
 const SAMPLES = path.join(__dirname, "..", "..", "cv-service", "samples");
 const RUN = Date.now(); // makes the test emails unique on every run
 
+// A copy of a sample video with a few random bytes added at the end. Video players ignore
+// them, but the file's fingerprint changes, so the Stage 10 duplicate check doesn't flag
+// this run's uploads just because an earlier run uploaded the same sample.
+const tempFiles = [];
+function uniqueCopy(name) {
+  const copy = path.join(os.tmpdir(), `smoke-${RUN}-${name}`);
+  fs.copyFileSync(path.join(SAMPLES, name), copy);
+  fs.appendFileSync(copy, crypto.randomBytes(32));
+  tempFiles.push(copy);
+  return { path: copy, name };
+}
+
 let passed = 0;
 function check(condition, label, extra) {
   if (!condition) {
     console.error(`FAIL: ${label}`, extra ?? "");
+    tempFiles.forEach((f) => fs.rmSync(f, { force: true }));
     process.exit(1);
   }
   passed++;
@@ -93,7 +108,7 @@ async function main() {
     "GET /api/health (backend + MongoDB + Redis + CV service running)");
 
   r = await api("GET", "/api/tests");
-  check(r.status === 200 && r.body.length === 3, "GET /api/tests returns 3 tests (no login needed)");
+  check(r.status === 200 && r.body.length === 4, "GET /api/tests returns 4 tests (no login needed)");
   check(r.headers.get("ratelimit-policy") && r.headers.get("x-request-id"), "responses have RateLimit + X-Request-Id headers");
 
   r = await api("GET", "/api/nothing-here");
@@ -176,8 +191,8 @@ async function main() {
   check(r.status === 403, "another athlete can't edit this athlete -> 403");
 
   // --- upload validation ---
-  const situps = { path: path.join(SAMPLES, "situps.mp4"), name: "situps.mp4" };
-  const pushups = { path: path.join(SAMPLES, "pushups.mp4"), name: "pushups.mp4" };
+  const situps = uniqueCopy("situps.mp4");
+  const pushups = uniqueCopy("pushups.mp4");
 
   r = await uploadForm(situps, "situp");
   check(r.status === 401, "POST /api/uploads without login -> 401");
@@ -228,6 +243,7 @@ async function main() {
   check(result.ageGroup === "14-17" && Number.isInteger(result.percentile),
     `percentile calculated: score ${result.score} -> percentile ${result.percentile} (female, ${result.ageGroup})`);
   check(result.region === "Tamil Nadu", "result keeps the athlete's region at test time");
+  check(result.review?.status === "none", "a normal video is not flagged for review", result.review);
 
   r = await api("GET", `/api/results/${resultId}`, null, otherToken);
   check(r.status === 403, "another athlete can't open this result -> 403");
@@ -255,7 +271,7 @@ async function main() {
   // --- badges + analytics ---
   r = await api("GET", `/api/athletes/${athlete.id}/badges`, null, athleteToken);
   const firstTest = r.body.find((b) => b.id === "first_test");
-  check(r.status === 200 && r.body.length === 6 && firstTest.earned, "GET /api/athletes/:id/badges: 'First Test' earned");
+  check(r.status === 200 && r.body.length === 7 && firstTest.earned, "GET /api/athletes/:id/badges: 'First Test' earned");
 
   r = await api("GET", "/api/age-groups");
   check(r.status === 200 && r.body.some((g) => g.id === "14-17"), "GET /api/age-groups lists the age groups");
@@ -286,10 +302,58 @@ async function main() {
   r = await api("DELETE", `/api/shortlist/${entryId}`, null, coachToken);
   check(r.status === 204, "DELETE /api/shortlist/:id removes it");
 
+  // --- cheat detection (Stage 10): another athlete uploads the SAME video file ---
+  const copyRegion = `Smoke Region ${RUN}`; // unique, so the leaderboard filter only finds this run
+  r = await api("POST", "/api/athletes", { ...profile, name: "Copycat Athlete", region: copyRegion }, otherToken);
+  check(r.status === 201, "a second athlete creates a profile");
+  const copycat = r.body;
+
+  const copySocket = await connectSocket(otherToken);
+  const up3 = await uploadForm(situps, "situp", otherToken);
+  console.log("     ...waiting for the copied video to be analysed");
+  const done3 = await watchJob(copySocket, up3.body.jobId, []);
+  copySocket.close();
+  r = await api("GET", `/api/results/${done3.resultId}`, null, otherToken);
+  const copied = r.body;
+  check(copied.status === "ok" && copied.review?.status === "pending" &&
+    copied.review.reasons.some((x) => x.code === "duplicate_video"),
+    "the same video from another athlete is flagged 'needs review' (duplicate_video)", copied.review);
+
+  const onLeaderboard = async () => {
+    const board = await api("GET", `/api/leaderboard?testType=situp&region=${encodeURIComponent(copyRegion)}`, null, coachToken);
+    return board.body.entries.some((e) => e.athleteId === copycat.id);
+  };
+  check(!(await onLeaderboard()), "a flagged result is hidden from the leaderboard");
+  r = await api("GET", `/api/athletes/${copycat.id}/badges`, null, otherToken);
+  check(!r.body.find((b) => b.id === "first_test").earned, "...and earns no badges yet");
+
+  r = await api("GET", "/api/reviews", null, otherToken);
+  check(r.status === 403, "an athlete can't open the review list -> 403");
+  r = await api("GET", "/api/reviews?status=pending", null, coachToken);
+  check(r.status === 200 && r.body.some((x) => x.id === copied.id && x.athlete.name === "Copycat Athlete"),
+    "GET /api/reviews lists the flagged result for coaches");
+  r = await api("POST", `/api/reviews/${copied.id}`, { decision: "maybe" }, coachToken);
+  check(r.status === 400 && r.body.error === "invalid_decision", "POST /api/reviews/:id rejects an unknown decision");
+  r = await api("POST", `/api/reviews/${resultId}`, { decision: "approve" }, coachToken);
+  check(r.status === 409 && r.body.error === "not_flagged", "a result that wasn't flagged can't be reviewed -> 409");
+
+  r = await api("POST", `/api/reviews/${copied.id}`, { decision: "approve", note: "Checked: same family, OK" }, coachToken);
+  check(r.status === 200 && r.body.review.status === "approved" && r.body.review.reviewedByName === "Smoke Coach",
+    "the coach approves it (decision + coach name saved)");
+  check(await onLeaderboard(), "after approval it appears on the leaderboard");
+  r = await api("GET", `/api/athletes/${copycat.id}/badges`, null, otherToken);
+  check(r.body.find((b) => b.id === "first_test").earned, "...and earns its badges");
+
+  r = await api("POST", `/api/reviews/${copied.id}`, { decision: "reject" }, coachToken);
+  check(r.status === 200 && r.body.review.status === "rejected" && !(await onLeaderboard()),
+    "the coach can change their mind: rejected -> hidden again");
+
   console.log(`\nAll ${passed} checks passed.`);
 }
 
-main().catch((err) => {
-  console.error("FAIL:", err.message);
-  process.exit(1);
-});
+main()
+  .catch((err) => {
+    console.error("FAIL:", err.message);
+    process.exitCode = 1;
+  })
+  .finally(() => tempFiles.forEach((f) => fs.rmSync(f, { force: true })));

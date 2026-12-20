@@ -10,6 +10,7 @@ const athletesRouter = require("./routes/athletes");
 const uploadsRouter = require("./routes/uploads");
 const { jobsRouter, resultsRouter } = require("./routes/jobsAndResults");
 const { leaderboardRouter, shortlistRouter, analyticsRouter } = require("./routes/coach");
+const reviewsRouter = require("./routes/reviews");
 const benchmarks = require("./data/benchmarks.json");
 const { errorHandler, notFound } = require("./middleware/errorHandler");
 const { requestLogger } = require("./middleware/requestLogger");
@@ -51,6 +52,7 @@ app.use("/api/results", resultsRouter);
 app.use("/api/leaderboard", leaderboardRouter);
 app.use("/api/shortlist", shortlistRouter);
 app.use("/api/analytics", analyticsRouter);
+app.use("/api/reviews", reviewsRouter);
 
 app.use(notFound);
 app.use(errorHandler);

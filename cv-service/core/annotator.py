@@ -133,19 +133,23 @@ def create_annotated_video(video_path, output_path, keypoints, angles, reps, exe
             count += 1
             last_rep, last_rep_frame = reps_by_end[i], i
 
-        # Top-left: exercise, rep count, current angle
-        angle = angles[i] if i < len(angles) else None
-        angle_text = "-" if angle is None else f"{angle:.0f} deg"
-        _draw_text_box(img, [label, f"Reps: {count}", f"Angle: {angle_text}"],
-                       (10, 10), scale, [WHITE, YELLOW, WHITE])
+        # Top-left: exercise, rep count, current angle (jump: last jump height)
+        if exercise == "jump":
+            value = f"Last: {last_rep['height_cm']:.0f} cm" if last_rep else "Last: -"
+            counter = f"Jumps: {count}"
+        else:
+            angle = angles[i] if i < len(angles) else None
+            value = "Angle: " + ("-" if angle is None else f"{angle:.0f} deg")
+            counter = f"Reps: {count}"
+        _draw_text_box(img, [label, counter, value], (10, 10), scale, [WHITE, YELLOW, WHITE])
 
         # Bottom: feedback for the rep that just finished
         if last_rep is not None and i - last_rep_frame < feedback_frames:
             if last_rep["feedback"]:
-                lines = [f"Rep {last_rep['rep']}:"] + [l for msg in last_rep["feedback"] for l in _wrap(msg, max_chars)]
+                lines = [f"{'Jump' if exercise == 'jump' else 'Rep'} {last_rep['rep']}:"] + [l for msg in last_rep["feedback"] for l in _wrap(msg, max_chars)]
                 colors = [RED] * len(lines)
             else:
-                lines, colors = [f"Rep {last_rep['rep']}: Good form!"], [GREEN]
+                lines, colors = [f"{'Jump' if exercise == 'jump' else 'Rep'} {last_rep['rep']}: Good form!"], [GREEN]
             box_h = int(32 * scale) * len(lines) + 12
             _draw_text_box(img, lines, (10, height - box_h - 10), scale, colors)
 

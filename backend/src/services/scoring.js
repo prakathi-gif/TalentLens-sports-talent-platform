@@ -55,4 +55,9 @@ function calculatePercentile(testType, gender, ageGroup, score) {
   return Math.min(99, Math.max(1, Math.round(percentile)));
 }
 
-module.exports = { getAgeGroup, calculatePercentile, AGE_GROUP_IDS };
+// The score needed for a percentile, e.g. benchmarkValue("situp", "female", "14-17", 90) -> 41
+function benchmarkValue(testType, gender, ageGroup, percentile) {
+  return benchmarks.tests[testType]?.[benchmarkGender(gender)]?.[ageGroup]?.[String(percentile)] ?? null;
+}
+
+module.exports = { getAgeGroup, calculatePercentile, benchmarkValue, AGE_GROUP_IDS };

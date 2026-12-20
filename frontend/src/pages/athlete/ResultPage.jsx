@@ -1,4 +1,5 @@
 // Result of one test: score, percentile, annotated video and per-rep feedback.
+// Stage 10: the vertical jump (heights in cm) and the "needs review" box.
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { api, mediaUrl } from "../../api/client";
@@ -22,6 +23,8 @@ export default function ResultPage({ viewer = "athlete" }) {
 
   const testName = TEST_NAMES[result.testType];
   const isCoach = viewer === "coach";
+  const isJump = result.testType === "jump";
+  const repWord = isJump ? "jumps" : "reps";
   const backLink = isCoach
     ? { to: `/coach/athletes/${result.athleteId}`, label: `← ${result.athlete?.name || "Athlete"}` }
     : { to: "/athlete/history", label: "← History" };
@@ -74,16 +77,38 @@ export default function ResultPage({ viewer = "athlete" }) {
         <p className="text-sm text-slate-500">{formatDate(result.createdAt)}</p>
       </div>
 
+      {result.review && result.review.status !== "none" && (
+        <ReviewBox result={result} isCoach={isCoach} onChange={(review) => setResult({ ...result, review })} />
+      )}
+
       {/* Score summary */}
       <div className="grid gap-4 sm:grid-cols-3">
-        <div className="card text-center">
-          <p className="text-sm text-slate-500">Reps counted</p>
-          <p className="text-5xl font-extrabold text-slate-900">{result.repCount}</p>
-        </div>
-        <div className="card text-center">
-          <p className="text-sm text-slate-500">Good-form reps</p>
-          <p className="text-5xl font-extrabold text-teal-700">{result.goodRepCount}</p>
-        </div>
+        {isJump ? (
+          <>
+            <div className="card text-center">
+              <p className="text-sm text-slate-500">Best jump</p>
+              <p className="text-5xl font-extrabold text-teal-700">
+                {result.score}
+                <span className="text-2xl font-semibold text-slate-500"> cm</span>
+              </p>
+            </div>
+            <div className="card text-center">
+              <p className="text-sm text-slate-500">Jumps found</p>
+              <p className="text-5xl font-extrabold text-slate-900">{result.repCount}</p>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="card text-center">
+              <p className="text-sm text-slate-500">Reps counted</p>
+              <p className="text-5xl font-extrabold text-slate-900">{result.repCount}</p>
+            </div>
+            <div className="card text-center">
+              <p className="text-sm text-slate-500">Good-form reps</p>
+              <p className="text-5xl font-extrabold text-teal-700">{result.goodRepCount}</p>
+            </div>
+          </>
+        )}
         <div className="card flex flex-col items-center justify-center gap-2 text-center">
           <p className="text-sm text-slate-500">Compared with {group}</p>
           {result.percentile !== null ? (
@@ -97,8 +122,10 @@ export default function ResultPage({ viewer = "athlete" }) {
         </div>
       </div>
       <p className="text-xs text-slate-400">
-        Your score is the number of {result.scoreMetric === "goodReps" ? "good-form reps" : "reps"} ({result.score}). Percentiles
-        currently use sample benchmark values, so treat them as an estimate.
+        {isJump
+          ? `Your score is your best jump (${result.score} cm), worked out from how long your feet were off the ground.`
+          : `Your score is the number of ${result.scoreMetric === "goodReps" ? "good-form reps" : "reps"} (${result.score}).`}{" "}
+        Percentiles currently use sample benchmark values, so treat them as an estimate.
       </p>
 
       {result.exerciseCheck && <ExerciseCheck check={result.exerciseCheck} chosen={testName} />}
@@ -121,25 +148,29 @@ export default function ResultPage({ viewer = "athlete" }) {
         <div className="card">
           <h2 className="mb-3 font-bold">What to improve</h2>
           {result.summaryFeedback.length === 0 ? (
-            <p className="text-sm text-teal-700">Great job! Every rep had good form. 🎉</p>
+            <p className="text-sm text-teal-700">Great job! Every {isJump ? "jump" : "rep"} had good form. 🎉</p>
           ) : (
             <ul className="space-y-2 text-sm">
               {result.summaryFeedback.map((f) => (
                 <li key={f.message} className="rounded-lg bg-amber-50 p-2 text-amber-900">
-                  {f.message} <span className="text-amber-700">({f.repsAffected} of {result.repCount} reps)</span>
+                  {f.message} <span className="text-amber-700">({f.repsAffected} of {result.repCount} {repWord})</span>
                 </li>
               ))}
             </ul>
           )}
           {result.repCount === 0 && (
-            <p className="mt-2 text-sm text-slate-500">No complete reps were found. Make sure you do the full movement, and that the camera sees you from the side.</p>
+            <p className="mt-2 text-sm text-slate-500">
+              {isJump
+                ? "No jumps were found. Stand still first, then jump straight up - with your whole body and some space above your head in the picture."
+                : "No complete reps were found. Make sure you do the full movement, and that the camera sees you from the side."}
+            </p>
           )}
         </div>
 
         <div className="card">
-          <h2 className="mb-3 font-bold">Rep by rep</h2>
+          <h2 className="mb-3 font-bold">{isJump ? "Jump by jump" : "Rep by rep"}</h2>
           {result.reps.length === 0 ? (
-            <p className="text-sm text-slate-500">No reps to show.</p>
+            <p className="text-sm text-slate-500">No {repWord} to show.</p>
           ) : (
             <ul className="divide-y divide-slate-100 text-sm">
               {result.reps.map((rep) => (
@@ -148,6 +179,11 @@ export default function ResultPage({ viewer = "athlete" }) {
                     {rep.rep}
                   </span>
                   <div className="flex-1">
+                    {isJump && (
+                      <p className="font-semibold text-slate-900">
+                        {rep.heightCm} cm <span className="font-normal text-slate-500">· {rep.flightTimeS}s in the air</span>
+                      </p>
+                    )}
                     <p className={rep.goodForm ? "text-teal-800" : "text-amber-900"}>{rep.goodForm ? "Good form" : rep.feedback.join(" ")}</p>
                     <p className="text-xs text-slate-400">
                       {rep.startTimeS}s – {rep.endTimeS}s
@@ -175,6 +211,72 @@ export default function ResultPage({ viewer = "athlete" }) {
           </Link>
         </div>
       )}
+    </div>
+  );
+}
+
+// Stage 10: cheat checks. Athletes see why their result waits; coaches can decide here too.
+function ReviewBox({ result, isCoach, onChange }) {
+  const { review } = result;
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+
+  async function decide(decision) {
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await api.reviewResult(result.id, decision, note);
+      onChange(updated.review);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const style = {
+    pending: "border-amber-300 bg-amber-50 text-amber-900",
+    approved: "border-teal-300 bg-teal-50 text-teal-900",
+    rejected: "border-rose-300 bg-rose-50 text-rose-900",
+  }[review.status];
+  const title = {
+    pending: isCoach
+      ? "⚠ Needs review - the cheat checks found something to look at"
+      : "⏳ Waiting for a coach to check this video",
+    approved: `✓ Checked and approved by ${review.reviewedByName || "a coach"}`,
+    rejected: `✗ ${review.reviewedByName || "A coach"} decided this result doesn't count`,
+  }[review.status];
+
+  return (
+    <div className={`card space-y-2 ${style}`}>
+      <p className="font-semibold">{title}</p>
+      {review.status === "pending" && !isCoach && (
+        <p className="text-sm">Until then it doesn't count for the leaderboard or badges. You don't need to do anything.</p>
+      )}
+      <ul className="list-disc space-y-1 pl-5 text-sm">
+        {review.reasons.map((r) => (
+          <li key={r.code}>{r.message}</li>
+        ))}
+      </ul>
+      {review.note && <p className="text-sm">Coach's note: “{review.note}”</p>}
+
+      {isCoach && (
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <input className="input flex-1" placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
+          {review.status !== "approved" && (
+            <button type="button" className="btn-primary" disabled={saving} onClick={() => decide("approve")}>
+              Approve
+            </button>
+          )}
+          {review.status !== "rejected" && (
+            <button type="button" className="btn-secondary" disabled={saving} onClick={() => decide("reject")}>
+              Reject
+            </button>
+          )}
+        </div>
+      )}
+      <ErrorMessage error={error} />
     </div>
   );
 }

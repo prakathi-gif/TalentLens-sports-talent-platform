@@ -1,6 +1,7 @@
 // Gamification: badges an athlete earns from their test results.
 // Every badge is returned (earned or not), so the app can show locked badges as goals.
 const config = require("../config");
+const { countsForRanking } = require("./review");
 
 const ALL_TESTS = config.tests.map((t) => t.id);
 
@@ -18,7 +19,7 @@ const BADGES = [
     id: "all_rounder",
     name: "All-Rounder",
     icon: "🏅",
-    description: "Get a score in every test (sit-ups, push-ups and squats).",
+    description: "Get a score in every test (sit-ups, push-ups, squats and the vertical jump).",
     earnedBy: (results) => {
       const done = new Set();
       return results.find((r) => {
@@ -49,6 +50,13 @@ const BADGES = [
     earnedBy: (results) => results.find((r) => r.repCount >= 5 && r.goodRepCount === r.repCount),
   },
   {
+    id: "high_flyer",
+    name: "High Flyer",
+    icon: "🚀",
+    description: "Jump 40 cm or higher in the vertical jump.",
+    earnedBy: (results) => results.find((r) => r.testType === "jump" && r.score >= 40),
+  },
+  {
     id: "dedicated",
     name: "Dedicated",
     icon: "🔥",
@@ -59,7 +67,7 @@ const BADGES = [
 
 function getBadges(results) {
   const scored = results
-    .filter((r) => r.status === "ok")
+    .filter((r) => r.status === "ok" && countsForRanking(r)) // flagged results wait for a coach
     .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
 
   return BADGES.map(({ earnedBy, ...badge }) => {

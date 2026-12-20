@@ -14,6 +14,7 @@ import logging
 import os
 import uuid
 from enum import Enum
+from typing import Optional
 
 import uvicorn
 from fastapi import FastAPI, File, Form, Request, UploadFile
@@ -126,6 +127,9 @@ def analyze(
     test_type: TestType = Form(..., description="Which fitness test is in the video"),
     include_keypoints: bool = Form(
         False, description="Also return per-frame angles and keypoints (large - for charts/debugging)"),
+    athlete_height_cm: Optional[float] = Form(
+        None, gt=50, lt=260, description="Athlete's height in cm (optional). The jump test uses it to "
+                                         "double-check the jump height."),
 ):
     # Note: this is a normal `def` (not `async def`) so FastAPI runs the slow
     # video processing in a background thread and the server stays responsive.
@@ -157,7 +161,8 @@ def analyze(
             raise CVError(422, "unreadable_video", "The video has no frames that could be read.")
 
         # 4. Quality check, rep counting, form feedback, annotated video
-        result = analyze_video(upload_path, test_type, annotated_path, keypoints=keypoints)
+        result = analyze_video(upload_path, test_type, annotated_path, keypoints=keypoints,
+                               athlete_height_cm=athlete_height_cm)
     finally:
         # We don't need our temporary copy of the upload any more.
         if os.path.exists(upload_path):
@@ -178,7 +183,8 @@ def analyze(
         result["angles"] = angles
         result["keypoints"] = keypoints["frames"]
 
-    log.info("Analyze %s: status=%s reps=%s", analysis_id, result["status"], result["rep_count"])
+    log.info("Analyze %s: status=%s reps=%s review=%s", analysis_id, result["status"], result["rep_count"],
+             bool(result["review"] and result["review"]["needs_review"]))
     return result
 
 

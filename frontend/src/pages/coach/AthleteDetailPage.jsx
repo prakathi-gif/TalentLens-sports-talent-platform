@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { api } from "../../api/client";
 import Badges from "../../components/Badges";
-import { DemoTag, ErrorMessage, Loading, PercentileBadge, TEST_NAMES, formatDate } from "../../components/ui";
+import { DemoTag, ErrorMessage, Loading, PercentileBadge, ReviewTag, ScoreText, TEST_NAMES, formatDate } from "../../components/ui";
 
 export default function AthleteDetailPage() {
   const { athleteId } = useParams();
@@ -135,10 +135,9 @@ export default function AthleteDetailPage() {
                   </div>
                   {r.status === "ok" ? (
                     <>
-                      <span className="text-sm text-slate-600">
-                        <b>{r.goodRepCount}</b> good / {r.repCount} reps
-                      </span>
+                      <ScoreText result={r} />
                       <PercentileBadge percentile={r.percentile} />
+                      <ReviewTag review={r.review} />
                     </>
                   ) : (
                     <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800">Rejected video</span>

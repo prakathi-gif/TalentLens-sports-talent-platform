@@ -51,7 +51,32 @@ export function ordinal(n) {
   return n + ({ 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th");
 }
 
-export const TEST_NAMES = { situp: "Sit-ups", pushup: "Push-ups", squat: "Squats" };
+export const TEST_NAMES = { situp: "Sit-ups", pushup: "Push-ups", squat: "Squats", jump: "Vertical jump" };
+
+// The score in words: "34.5 cm" for the jump, "8 good / 10 reps" for the others.
+export function ScoreText({ result }) {
+  if (result.testType === "jump") return <span className="text-sm text-slate-600"><b>{result.score}</b> cm</span>;
+  return (
+    <span className="text-sm text-slate-600">
+      <b>{result.goodRepCount}</b> good / {result.repCount} reps
+    </span>
+  );
+}
+
+// Stage 10: a flagged result waits for a coach. Old results have no review field.
+export function countsForRanking(result) {
+  return !["pending", "rejected"].includes(result.review?.status);
+}
+
+export function ReviewTag({ review }) {
+  if (review?.status === "pending") {
+    return <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800">⏳ Needs review</span>;
+  }
+  if (review?.status === "rejected") {
+    return <span className="rounded-full bg-rose-100 px-2.5 py-1 text-xs font-semibold text-rose-800">Not counted</span>;
+  }
+  return null;
+}
 
 // withTime=false shows just the date, e.g. "18 Dec 2026"
 export function formatDate(iso, withTime = true) {

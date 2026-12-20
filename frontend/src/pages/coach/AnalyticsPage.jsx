@@ -30,6 +30,7 @@ export default function AnalyticsPage() {
   }, [filters.testType, filters.ageGroup, filters.gender]);
 
   const testName = TEST_NAMES[filters.testType];
+  const unit = filters.testType === "jump" ? "cm" : "good-form reps";
 
   return (
     <div className="space-y-4">
@@ -49,7 +50,11 @@ export default function AnalyticsPage() {
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             <StatTile label="Athletes tested" value={data.summary.athletesTested} />
-            <StatTile label="Tests taken" value={data.summary.testsTaken} hint={`${data.summary.testsRejected} needed re-recording`} />
+            <StatTile
+              label="Tests taken"
+              value={data.summary.testsTaken}
+              hint={`${data.summary.testsRejected} needed re-recording · ${data.summary.testsNeedingReview} waiting for review`}
+            />
             <StatTile label="Average percentile" value={data.summary.averagePercentile} hint="50 = typical for age group" />
             <StatTile label="Top 10% athletes" value={data.summary.top10Count} hint="90th percentile or above" />
           </div>
@@ -78,10 +83,10 @@ export default function AnalyticsPage() {
 
           <ChartCard
             title={`${testName} score distribution`}
-            subtitle="How many athletes scored in each range of good-form reps."
-            table={<DistributionTable data={data.distribution} />}
+            subtitle={`How many athletes scored in each range (${unit}).`}
+            table={<DistributionTable data={data.distribution} unit={unit} />}
           >
-            <DistributionChart data={data.distribution} />
+            <DistributionChart data={data.distribution} unit={unit} />
           </ChartCard>
         </>
       )}

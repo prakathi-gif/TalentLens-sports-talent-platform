@@ -14,6 +14,7 @@ async function getAnalytics({ testType, ageGroup, gender }) {
     athletesTested: athletes.length,
     testsTaken: counts.total,
     testsRejected: counts.rejected,
+    testsNeedingReview: counts.needsReview, // Stage 10: not counted below until a coach approves
     averagePercentile: percentiles.length ? Math.round(average(percentiles)) : null,
     top10Count: percentiles.filter((p) => p >= 90).length,
   };
@@ -47,7 +48,7 @@ async function getAnalytics({ testType, ageGroup, gender }) {
       range: width === 1 ? `${start}` : `${start}–${end}`,
       min: start,
       max: end,
-      athletes: scores.filter((s) => s >= start && s <= end).length,
+      athletes: scores.filter((s) => s >= start && s < start + width).length, // "<" so 35.5 cm isn't lost between bars
     });
   }
 

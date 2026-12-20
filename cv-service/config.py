@@ -61,6 +61,7 @@ EXERCISES = {
         "joint": ("SHOULDER", "HIP", "KNEE"),
         "start_angle": 115,
         "peak_angle": 75,
+        "min_rep_seconds": 0.7,  # faster than this every rep = suspicious (Stage 10)
         "form": {
             "max_peak_angle": 60,   # hip angle must get below this at the top
             "max_knee_angle": 140,  # knees should stay bent (knee angle below this)
@@ -72,6 +73,7 @@ EXERCISES = {
         "joint": ("SHOULDER", "ELBOW", "WRIST"),
         "start_angle": 150,
         "peak_angle": 110,
+        "min_rep_seconds": 0.5,
         "form": {
             "max_peak_angle": 95,      # elbows must bend to about 90 deg
             "min_body_line_angle": 155,  # shoulder-hip-ankle should stay nearly straight
@@ -83,10 +85,18 @@ EXERCISES = {
         "joint": ("HIP", "KNEE", "ANKLE"),
         "start_angle": 160,
         "peak_angle": 125,
+        "min_rep_seconds": 0.7,
         "form": {
             "max_peak_angle": 100,       # knee angle must get below this (thighs ~parallel)
             "max_torso_lean_angle": 50,  # torso angle from vertical must stay below this
         },
+    },
+    # Stage 10. Not counted with angles like the others: see the JUMP settings below
+    # and core/jump.py. "joint" is only used to show the knee angle on the video.
+    "jump": {
+        "label": "Vertical jump",
+        "kind": "jump",
+        "joint": ("HIP", "KNEE", "ANKLE"),
     },
 }
 
@@ -99,6 +109,8 @@ FORM_MESSAGES = {
     "pushup_hips_raised": "Body not straight - your hips are too high. Keep a straight line.",
     "squat_not_deep_enough": "Not deep enough - lower until your thighs are parallel to the floor.",
     "squat_leaning_forward": "Leaning forward too much - keep your chest up.",
+    "jump_stiff_landing": "Bend your knees when you land - it protects your joints.",
+    "jump_moved": "Jump straight up - try to land where you took off.",
 }
 
 # ---------------------------------------------------------------------------
@@ -149,7 +161,8 @@ ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".mov", ".webm", ".avi", ".mkv"}
 # one of the tests (standing, walking, stretching...).
 DATASET_DIR = os.path.join(BASE_DIR, "dataset")
 DATASET_CACHE_DIR = os.path.join(DATASET_DIR, ".cache")  # saved keypoints, so MediaPipe runs once per video
-ML_LABELS = ["situp", "pushup", "squat", "other"]
+# "jump" is learned too once dataset/jump/ has videos (a label with no videos is skipped).
+ML_LABELS = ["situp", "pushup", "squat", "jump", "other"]
 EXERCISE_MODEL_PATH = os.path.join(MODELS_DIR, "exercise_classifier.joblib")
 
 # The video is cut into overlapping windows; each window becomes one training example.
@@ -164,3 +177,54 @@ ML_RANDOM_SEED = 42             # same data -> same model every time
 
 # At prediction time: below this confidence the answer is "not sure".
 ML_MIN_CONFIDENCE = 0.6
+
+# ---------------------------------------------------------------------------
+# Stage 10: vertical jump (see core/jump.py)
+# ---------------------------------------------------------------------------
+# Distances are fractions of the athlete's body height in the picture, so they
+# work for any camera distance.
+JUMP = {
+    "air_start": 0.04,          # feet this far above the floor = clearly in the air
+    "air_edge": 0.01,           # ...take-off / landing is where the feet cross this
+    "min_flight_s": 0.15,       # shorter = a hop / noise, not a jump
+    "max_flight_s": 1.2,        # longer = not a jump (stepped onto something?)
+    "standing_knee_angle": 160, # knees straighter than this = standing tall
+    "nose_to_foot_ratio": 0.92, # nose-to-floor distance is about 92% of a person's height
+    # Form
+    "landing_window_s": 0.4,    # look this long after landing for bent knees
+    "max_landing_knee_angle": 160,
+    "max_drift": 0.15,          # moving more than 15% of body height sideways = "jump straight up"
+}
+GRAVITY = 9.81  # m/s^2
+
+# ---------------------------------------------------------------------------
+# Stage 10: cheat detection -> "needs review" flag (see core/integrity.py)
+# ---------------------------------------------------------------------------
+# These never change the score. They only ask a coach to look at the video.
+INTEGRITY = {
+    # Video was cut / paused: a gap between frames much longer than normal.
+    "max_frame_gap_s": 1.0,         # browser recordings sometimes skip ~0.3 s; a real cut is longer
+    "frame_gap_factor": 3,          # ...and at least 3x the usual time between frames
+    # A different person appears: the body suddenly jumps to another place / size.
+    "switch_jump_ratio": 0.2,       # hip moves > 20% of the picture diagonal in one step
+    "switch_stay_ratio": 0.15,      # ...and stays there (median before vs after)
+    "switch_size_ratio": 1.6,       # or the body suddenly becomes 1.6x bigger / smaller
+    "switch_context_frames": 10,
+    # Every rep impossibly fast (fast-forwarded video?): needs at least this many reps.
+    "min_reps_for_speed_check": 3,
+    # Jump
+    "max_jump_cm": 100,             # higher than world-class = not believable
+    # Flight-time height vs. how far the hips rose (needs the athlete's height).
+    # Slow motion makes flight time longer, so the flight-time height becomes far too big.
+    "max_jump_ratio": 1.8,
+    "min_jump_ratio": 0.4,
+}
+
+REVIEW_MESSAGES = {
+    "exercise_mismatch": "The movement looks like {predicted}, not {selected} (model {confidence:.0%} sure).",
+    "video_gap": "The video jumps {gap:.1f}s at {time:.1f}s - it may have been cut or paused.",
+    "person_changed": "The person in the video seems to change at {time:.1f}s.",
+    "reps_too_fast": "Reps are faster than humanly likely ({seconds:.2f}s each) - the video may be sped up.",
+    "jump_too_high": "A {height:.0f} cm jump is higher than believable.",
+    "jump_timing_mismatch": "Flight time and body movement don't agree ({flight:.0f} cm vs {body:.0f} cm) - the video may be slowed down or sped up.",
+}

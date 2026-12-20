@@ -71,7 +71,15 @@ module.exports = {
   // Which number is used as the score for percentiles and the leaderboard:
   //   "goodReps"  = only reps with good form count (like an official test)
   //   "totalReps" = every counted rep
+  // (The vertical jump always uses the best jump height in cm.)
   scoreMetric: process.env.SCORE_METRIC || "goodReps",
+
+  // Stage 10 cheat detection. A flagged result is hidden from the leaderboard,
+  // analytics and badges until a coach approves it.
+  review: {
+    // A score this many times higher than the top-10% benchmark is flagged as unusual.
+    unusualScoreFactor: 1.5,
+  },
 
   // Athlete profile rules.
   athlete: {
@@ -118,6 +126,18 @@ module.exports = {
         "Place the phone at hip height to your side so your whole body is in frame (side view).",
         "Stand with feet shoulder-width apart and keep your chest up.",
         "Lower until your thighs are parallel to the floor, then stand up fully.",
+      ],
+    },
+    {
+      id: "jump",
+      name: "Vertical jump",
+      description: "Leg power (explosive strength).",
+      unit: "cm",
+      recommendedDurationS: 20,
+      instructions: [
+        "Place the phone at hip height to your side, 2-3 metres away. Your whole body must be in frame, with space above your head.",
+        "Stand still for 2 seconds, then jump straight up as high as you can.",
+        "Land softly with bent knees and stand still again. Do 3 jumps - your best one counts.",
       ],
     },
   ],

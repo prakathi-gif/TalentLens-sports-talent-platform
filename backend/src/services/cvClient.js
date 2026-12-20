@@ -13,10 +13,12 @@ function cvError(message, retryable) {
 }
 
 // Send a video to POST /analyze and return the JSON result.
-async function analyzeVideo(videoPath, testType) {
+// heightCm (optional) lets the jump test double-check its measurement.
+async function analyzeVideo(videoPath, testType, heightCm) {
   const form = new FormData();
   form.append("video", await fs.openAsBlob(videoPath), path.basename(videoPath));
   form.append("test_type", testType);
+  if (heightCm) form.append("athlete_height_cm", String(heightCm));
 
   let response;
   try {

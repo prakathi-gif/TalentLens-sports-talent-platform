@@ -90,7 +90,10 @@ export default function TakeTestPage() {
         </Link>
         <h1 className="page-title mt-1">{test.name}</h1>
         <p className="text-sm text-slate-500">
-          {test.description} Do as many good reps as you can in about {test.recommendedDurationS} seconds.
+          {test.description}{" "}
+          {test.unit === "cm"
+            ? "Do 3 jumps in about 20 seconds - your best one counts."
+            : `Do as many good reps as you can in about ${test.recommendedDurationS} seconds.`}
         </p>
       </div>
 

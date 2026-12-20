@@ -116,7 +116,8 @@ export function RegionTable({ data }) {
 }
 
 // --- Score distribution (columns) ----------------------------------------------
-export function DistributionChart({ data }) {
+// unit: what the score counts, e.g. "good-form reps" or "cm"
+export function DistributionChart({ data, unit = "good-form reps" }) {
   return (
     <ResponsiveContainer width="100%" height={260}>
       <BarChart data={data} margin={{ top: 20, right: 8, bottom: 8, left: -16 }}>
@@ -127,7 +128,7 @@ export function DistributionChart({ data }) {
           tick={{ ...AXIS_TICK, fontSize: 11 }}
           axisLine={{ stroke: GRID }}
           tickLine={false}
-          label={{ value: "Score (good-form reps)", position: "insideBottom", offset: -4, fill: TEXT_SECONDARY, fontSize: 12 }}
+          label={{ value: `Score (${unit})`, position: "insideBottom", offset: -4, fill: TEXT_SECONDARY, fontSize: 12 }}
           height={40}
         />
         <YAxis allowDecimals={false} tick={AXIS_TICK} axisLine={false} tickLine={false} />
@@ -136,7 +137,9 @@ export function DistributionChart({ data }) {
           content={({ active, payload }) =>
             active && payload?.length ? (
               <TooltipBox>
-                <p className="font-semibold text-slate-800">{payload[0].payload.range} reps</p>
+                <p className="font-semibold text-slate-800">
+                  {payload[0].payload.range} {unit === "cm" ? "cm" : "reps"}
+                </p>
                 <p className="text-slate-600">
                   {payload[0].payload.athletes} athlete{payload[0].payload.athletes === 1 ? "" : "s"}
                 </p>
@@ -152,12 +155,12 @@ export function DistributionChart({ data }) {
   );
 }
 
-export function DistributionTable({ data }) {
+export function DistributionTable({ data, unit = "good-form reps" }) {
   return (
     <table className="w-full text-left text-sm">
       <thead className="text-slate-500">
         <tr>
-          <th className="py-2 pr-3">Score (reps)</th>
+          <th className="py-2 pr-3">Score ({unit === "cm" ? "cm" : "reps"})</th>
           <th className="py-2">Athletes</th>
         </tr>
       </thead>

@@ -62,7 +62,15 @@ export default function LeaderboardPage() {
                   </td>
                   <td className="whitespace-nowrap px-4 py-3">{e.region}</td>
                   <td className="whitespace-nowrap px-4 py-3">
-                    <b>{e.score}</b> <span className="text-slate-400">/ {e.repCount} reps</span>
+                    {filters.testType === "jump" ? (
+                      <>
+                        <b>{e.score}</b> <span className="text-slate-400">cm</span>
+                      </>
+                    ) : (
+                      <>
+                        <b>{e.score}</b> <span className="text-slate-400">/ {e.repCount} reps</span>
+                      </>
+                    )}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3">
                     <PercentileBadge percentile={e.percentile} />
@@ -74,7 +82,10 @@ export default function LeaderboardPage() {
           </table>
         </div>
       )}
-      <p className="text-xs text-slate-400">Score = good-form reps. Click an athlete to see their videos and add them to your shortlist.</p>
+      <p className="text-xs text-slate-400">
+        Score = good-form reps (vertical jump: best jump in cm). Results flagged by the cheat checks only appear after a coach
+        approves them on the Review page. Click an athlete to see their videos and add them to your shortlist.
+      </p>
     </div>
   );
 }
