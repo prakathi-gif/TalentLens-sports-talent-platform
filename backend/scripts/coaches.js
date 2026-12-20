@@ -19,6 +19,8 @@ function show(user) {
   if (v.documentFile) console.log(`    ID file:      ${documentPath(user)}   (sent as "${v.documentName}")`);
   if (v.submittedAt) console.log(`    Sent:         ${new Date(v.submittedAt).toLocaleString()}`);
   if (v.note) console.log(`    Note:         ${v.note}`);
+  if (v.method === "official_email") console.log(`    Verified by:  official email ${v.workEmail} (automatic)`);
+  else if (v.method === "id_document") console.log(`    Verified by:  ID check (admin)`);
 }
 
 async function main() {

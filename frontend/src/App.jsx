@@ -17,6 +17,7 @@ import ShortlistPage from "./pages/coach/ShortlistPage";
 import AnalyticsPage from "./pages/coach/AnalyticsPage";
 import ReviewsPage from "./pages/coach/ReviewsPage";
 import CoachVerifyPage from "./pages/coach/CoachVerifyPage";
+import CoachEmailConfirmPage from "./pages/coach/CoachEmailConfirmPage";
 
 export default function App() {
   return (
@@ -25,6 +26,8 @@ export default function App() {
         <Route path="/" element={<HomePage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        {/* The link in the coach's official email (works without logging in) */}
+        <Route path="/coach/verify-email" element={<CoachEmailConfirmPage />} />
 
         {/* Athlete pages */}
         <Route element={<RequireRole role="athlete" />}>

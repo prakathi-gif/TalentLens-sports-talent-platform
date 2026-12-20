@@ -93,7 +93,7 @@ async function analyse(job, athlete) {
     exerciseCheck: toExerciseCheck(cv.exercise_check),
     review,
     official: Boolean(job.official),
-    liveCheck: cv.live_check || null,         // { asked, seen, passed, signal_seconds } or null
+    liveCheck: cv.live_check || null,         // { action, asked, seen, passed, seen_all, signal_seconds } or null
     originalVideoUrl: `/media/uploads/${job.videoFile}`,
     annotatedVideoUrl,
   });

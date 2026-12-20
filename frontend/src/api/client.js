@@ -93,6 +93,9 @@ export const api = {
   // Coach verification (coach ID checked by the admin)
   getCoachVerification: () => request("GET", "/api/coach/verification"),
   sendCoachVerification: (formData) => request("POST", "/api/coach/verification", formData),
+  // Automatic check: a one-time link sent to an official email
+  sendCoachEmailLink: (workEmail) => request("POST", "/api/coach/verification/email", { workEmail }),
+  confirmCoachEmail: (token) => request("POST", "/api/coach/verification/email/confirm", { token }),
 
   // Stage 10: flagged results
   listReviews: (status) => request("GET", `/api/reviews?status=${status}`),

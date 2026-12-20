@@ -30,6 +30,10 @@ const coachVerificationSchema = new Schema(
     submittedAt: Date,
     reviewedAt: Date,
     note: { type: String, default: "" }, // admin's reason, shown to the coach
+    method: { type: String, enum: ["id_document", "official_email", null], default: null }, // how they were verified
+    workEmail: String,        // official email (automatic check)
+    emailTokenHash: String,   // SHA-256 of the one-time link code (the code itself is never stored)
+    emailTokenExpires: Date,
   },
   { _id: false }
 );
@@ -76,7 +80,7 @@ const jobSchema = new Schema(
     sizeBytes: Number,
     videoHash: { type: String, default: null }, // SHA-256 of the file: finds the same video uploaded twice (Stage 10)
     official: { type: Boolean, default: false }, // recorded live in the app with a start signal
-    challenge: { type: Schema.Types.Mixed, default: null }, // { raises, signalSeconds } the athlete was asked to do
+    challenge: { type: Schema.Types.Mixed, default: null }, // { action, count, signalSeconds } the athlete was asked to do
     status: { type: String, enum: ["queued", "processing", "done", "failed"], default: "queued" },
     resultId: { type: String, default: null },
     error: { type: String, default: null },     // why it failed (final)
@@ -151,13 +155,14 @@ resultSchema.index({ testType: 1, status: 1, score: -1 });     // leaderboard + 
 resultSchema.index({ "review.status": 1, createdAt: 1 });      // coach review list
 
 // ---------- start codes for official tests -----------------------------------------
-// "Raise both hands N times": made just before recording, used once, expires soon.
+// One random command ("clap 2 times"): made just before recording, used once, expires soon.
 const challengeSchema = new Schema(
   {
     _id: id,
     athleteId: { type: String, required: true },
     testType: { type: String, enum: TEST_IDS, required: true },
-    raises: { type: Number, required: true },
+    action: { type: String, enum: ["both_hands", "one_hand", "clap"], required: true },
+    count: { type: Number, required: true },
     signalSeconds: { type: Number, required: true },
     expiresAt: { type: Date, required: true },
     usedAt: { type: Date, default: null },

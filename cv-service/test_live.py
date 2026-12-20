@@ -5,21 +5,32 @@ Run:  python test_live.py
 """
 
 from core.integrity import check_integrity
-from core.liveness import check_live_signal, count_hand_raises
+from core.liveness import check_live_signal, count_signal_actions
 from core.pose_extractor import LANDMARK_NAMES
 from core.rep_counter import count_reps
 
 FPS = 30.0
 
+# Wrist positions (left, right) for each pose, on a 1000x1000 video.
+WRISTS = {
+    "rest": ((420, 580), (580, 580)),        # hands hanging by the hips
+    "both": ((430, 220), (570, 220)),        # both hands above the head
+    "one": ((430, 220), (580, 580)),         # one hand up, the other down
+    "clap": ((495, 450), (505, 450)),        # hands together in front of the chest
+}
 
-def person(hands_up=False):
-    """Standing side-on (pixels on a 1000x1000 video); hands either above the head or down by the hips."""
-    points = {"NOSE": (500, 300), "SHOULDER": (500, 370), "HIP": (500, 560), "KNEE": (505, 730), "ANKLE": (500, 900)}
-    points["WRIST"] = (510, 220) if hands_up else (510, 580)
+
+def person(pose="rest", wrists=None):
+    """Standing, facing the camera, with the hands in one of the WRISTS poses."""
+    points = {"NOSE": (500, 300),
+              "LEFT_SHOULDER": (430, 370), "RIGHT_SHOULDER": (570, 370),
+              "LEFT_HIP": (450, 560), "RIGHT_HIP": (550, 560),
+              "LEFT_KNEE": (455, 730), "RIGHT_KNEE": (545, 730),
+              "LEFT_ANKLE": (455, 900), "RIGHT_ANKLE": (545, 900)}
+    points["LEFT_WRIST"], points["RIGHT_WRIST"] = wrists or WRISTS[pose]
     landmarks = [{"x": 0, "y": 0, "z": 0, "visibility": 0.0} for _ in LANDMARK_NAMES]
     for name, (x, y) in points.items():
-        for n in ([name] if name == "NOSE" else [f"LEFT_{name}", f"RIGHT_{name}"]):
-            landmarks[LANDMARK_NAMES.index(n)] = {"x": x / 1000, "y": y / 1000, "z": 0, "visibility": 1.0}
+        landmarks[LANDMARK_NAMES.index(name)] = {"x": x / 1000, "y": y / 1000, "z": 0, "visibility": 1.0}
     return landmarks
 
 
@@ -29,32 +40,52 @@ def video(frames):
                        for i, lm in enumerate(frames)]}
 
 
-def raises(n, up_frames=12, down_frames=12):
-    return ([person()] * down_frames + [person(True)] * up_frames) * n + [person()] * down_frames
+def repeat(pose, n, hold=12, rest=12):
+    """Do `pose` n times, resting in between."""
+    return ([person()] * rest + [person(pose)] * hold) * n + [person()] * rest
 
 
-# --- Counting hand raises in the start signal ---
-assert count_hand_raises(video(raises(3) + [person()] * 200), 8) == 3
-assert count_hand_raises(video(raises(2)), 8) == 2
-print("hand raises counted: OK")
+def counts(frames):
+    return count_signal_actions(video(frames), 8)
+
+
+# --- Each action is counted, and not mixed up with the others ---
+assert counts(repeat("both", 3) + [person()] * 200) == {"both_hands": 3, "one_hand": 0, "clap": 0}
+assert counts(repeat("one", 2)) == {"both_hands": 0, "one_hand": 2, "clap": 0}
+assert counts(repeat("clap", 3, hold=3)) == {"both_hands": 0, "one_hand": 0, "clap": 3}
+print("both hands / one hand / claps counted separately: OK")
+
+# Raising the hands one after the other (one goes up first) is still ONE "both hands" raise.
+staggered = [person()] * 12 + [person("one")] * 5 + [person("both")] * 10 + [person()] * 12
+assert counts(staggered)["both_hands"] == 1 and counts(staggered)["one_hand"] == 0
+print("hands going up a little apart = both hands: OK")
+
+# Slowly bringing the hands together (e.g. arms held out in front) is not a clap.
+slow = [person()] * 12 + [person(wrists=((420 + 2 * i, 460), (580 - 2 * i, 460))) for i in range(41)] + [person()] * 12
+assert counts(slow)["clap"] == 0
+print("hands slowly coming together is not a clap: OK")
 
 # A 1-frame flicker of the hands is not a raise.
-flicker = [person()] * 30 + [person(True)] + [person()] * 30
-assert count_hand_raises(video(flicker), 8) == 0
+flicker = [person()] * 30 + [person("both")] + [person()] * 30
+assert counts(flicker)["both_hands"] == 0
 print("1-frame flicker ignored: OK")
 
-# Raises AFTER the signal time (e.g. arm swings while jumping) are not counted.
-late = [person()] * int(10 * FPS) + raises(3)
-assert count_hand_raises(video(late), 8) == 0
-print("raises after the signal ignored: OK")
+# Actions AFTER the signal time (e.g. arm swings while jumping) are not counted.
+late = [person()] * int(10 * FPS) + repeat("both", 3) + repeat("clap", 2)
+assert counts(late) == {"both_hands": 0, "one_hand": 0, "clap": 0}
+print("actions after the signal ignored: OK")
 
 # --- Pass / fail, and the "needs review" flag ---
-assert check_live_signal(video(raises(3)), asked=3, seconds=8)["passed"]
-failed = check_live_signal(video(raises(1)), asked=3, seconds=8)
+assert check_live_signal(video(repeat("one", 2)), "one_hand", asked=2, seconds=8)["passed"]
+assert check_live_signal(video(repeat("clap", 1)), "clap", asked=1, seconds=8)["passed"]
+wrong_action = check_live_signal(video(repeat("both", 2)), "clap", asked=2, seconds=8)
+assert not wrong_action["passed"] and wrong_action["seen"] == 0     # did a different action
+failed = check_live_signal(video(repeat("both", 1)), "both_hands", asked=3, seconds=8)
 assert not failed["passed"] and failed["seen"] == 1
-review = check_integrity(video(raises(1)), {"exercise": "squat", "reps": [], "exercise_check": None, "live_check": failed})
+review = check_integrity(video(repeat("both", 1)),
+                         {"exercise": "squat", "reps": [], "exercise_check": None, "live_check": failed})
 assert [r["code"] for r in review["reasons"]] == ["live_check_failed"], review
-print("wrong number of raises flagged: OK", review["reasons"][0]["message"])
+print("wrong action / wrong number flagged: OK", review["reasons"][0]["message"])
 
 # --- Sit-ups: standing up (large hip angle, NOT lying) must not start a rep ---
 # hip angle: standing 175 -> sitting down 70 -> lying 150 -> sit-up 60 -> lying 150

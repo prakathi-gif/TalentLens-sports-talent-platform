@@ -63,6 +63,24 @@ async function updateUser(id, changes) {
 }
 
 // Coaches, oldest first. status (optional): only coaches with this verification status.
+// The coach whose official-email link has this code (hashed) and is still valid.
+async function getCoachByEmailToken(tokenHash) {
+  return plain(await User.findOne({
+    role: "coach",
+    "coachVerification.emailTokenHash": tokenHash,
+    "coachVerification.emailTokenExpires": { $gt: new Date() },
+  }).lean());
+}
+
+// Is this official email already used by another verified coach?
+async function isWorkEmailTaken(workEmail, exceptUserId) {
+  return Boolean(await User.exists({
+    _id: { $ne: exceptUserId },
+    "coachVerification.status": "verified",
+    "coachVerification.workEmail": workEmail,
+  }));
+}
+
 async function listCoaches(status) {
   const filter = { role: "coach" };
   if (status === "unsubmitted") filter.$or = [{ "coachVerification.status": "unsubmitted" }, { coachVerification: null }];
@@ -244,7 +262,7 @@ async function removeFromShortlist(id, coachId) {
 
 module.exports = {
   connect, disconnect, isConnected,
-  createUser, getUser, getUserByEmail, updateUser, listCoaches,
+  createUser, getUser, getUserByEmail, updateUser, listCoaches, getCoachByEmailToken, isWorkEmailTaken,
   createAthlete, getAthlete, listAthletes, updateAthlete,
   createJob, getJob, updateJob, listUnfinishedJobs, listJobsWithSameVideo,
   createResult, getResult, updateResult, listResultsByAthlete, countResults, getLeaderboard, listReviews,

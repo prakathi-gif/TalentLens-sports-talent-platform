@@ -42,7 +42,9 @@ router.post("/", requireAuth, requireRole("athlete"), uploadLimiter, uploadVideo
       sizeBytes: req.file.size,
       videoHash: await hashFile(req.file.path),
       official: Boolean(challenge),
-      challenge: challenge ? { raises: challenge.raises, signalSeconds: challenge.signalSeconds } : null,
+      challenge: challenge
+        ? { action: challenge.action, count: challenge.count, signalSeconds: challenge.signalSeconds }
+        : null,
       status: "queued",
       resultId: null,
       error: null,

@@ -35,15 +35,15 @@ def _is_lying(landmarks, width, height):
 
 
 def analyze_video(video_path, exercise, annotated_path=None, keypoints=None, athlete_height_cm=None,
-                  challenge_raises=None, challenge_seconds=None):
+                  challenge_action=None, challenge_count=None, challenge_seconds=None):
     """
     Analyse one exercise video.
 
     annotated_path:    where to save the annotated video (None = don't create one).
     keypoints:         pass pre-extracted keypoints to skip running MediaPipe again.
     athlete_height_cm: optional; lets the jump test double-check its height in cm.
-    challenge_raises / challenge_seconds: official tests only - the start signal the athlete
-                       was asked to do ("raise both hands N times" in the first S seconds).
+    challenge_action / challenge_count / challenge_seconds: official tests only - the start
+                       signal the athlete was asked to do (e.g. "clap 2 times" in the first S seconds).
     """
     if exercise not in config.EXERCISES:
         raise ValueError(f"Unknown exercise '{exercise}'. Options: {list(config.EXERCISES)}")
@@ -74,8 +74,8 @@ def analyze_video(video_path, exercise, annotated_path=None, keypoints=None, ath
     # Official test: did the athlete do the random start signal? (None for practice tests)
     result["live_check"] = None
     signal_end_s = 0
-    if challenge_raises:
-        result["live_check"] = check_live_signal(keypoints, challenge_raises, challenge_seconds)
+    if challenge_action and challenge_count:
+        result["live_check"] = check_live_signal(keypoints, challenge_action, challenge_count, challenge_seconds)
         signal_end_s = challenge_seconds + config.LIVENESS["extra_seconds"]
 
     # Stage 9: does the movement look like the chosen exercise? (None if no model trained)

@@ -171,6 +171,31 @@ async function main() {
   r = await sendCoachId(coachToken);
   check(r.status === 409 && r.body.error === "already_verified", "a verified coach can't send another ID -> 409");
 
+  // --- automatic coach check: a link sent to an official email ---
+  r = await register("Email Coach", "coach");
+  const emailCoachToken = r.body.token;
+  r = await api("POST", "/api/coach/verification/email", { workEmail: "someone@example.com" }, emailCoachToken);
+  check(r.status === 400 && r.body.error === "not_official_email", "an email that isn't official (@example.com) -> 400");
+  const workEmail = `coach.${RUN}@sai.gov.in`;
+  r = await api("POST", "/api/coach/verification/email", { workEmail }, emailCoachToken);
+  check(r.status === 200 && r.body.emailLinkSentTo === workEmail && r.body.status === "unsubmitted",
+    "an official email (@sai.gov.in) -> a link is emailed, not verified yet");
+  // No SMTP_HOST in the test: the email is saved in storage/dev-outbox. Read the link from it.
+  const mailFile = fs.readdirSync(config.devOutboxDir).filter((f) => f.includes(workEmail)).sort().pop();
+  const token = /token=([a-f0-9]+)/.exec(fs.readFileSync(path.join(config.devOutboxDir, mailFile), "utf8"))?.[1];
+  check(Boolean(token), "the email contains the one-time link", mailFile);
+  r = await api("POST", "/api/coach/verification/email/confirm", { token: "0".repeat(64) });
+  check(r.status === 400 && r.body.error === "invalid_link", "a made-up link code -> 400");
+  r = await api("POST", "/api/coach/verification/email/confirm", { token });   // no login needed
+  check(r.status === 200 && r.body.status === "verified", "clicking the link -> verified at once (no admin)");
+  r = await api("GET", "/api/leaderboard?testType=situp", null, emailCoachToken);
+  check(r.status === 200, "...and the coach can see the leaderboard");
+  r = await api("POST", "/api/coach/verification/email/confirm", { token });
+  check(r.status === 400 && r.body.error === "invalid_link", "the same link can't be used twice -> 400");
+  r = await register("Copy Coach", "coach");
+  r = await api("POST", "/api/coach/verification/email", { workEmail }, r.body.token);
+  check(r.status === 409 && r.body.error === "email_in_use", "another account can't reuse the same official email -> 409");
+
   r = await api("POST", "/api/auth/login", { email: athleteEmail, password: "wrong-password" });
   check(r.status === 401 && r.body.error === "invalid_credentials", "login with a wrong password -> 401");
   r = await api("POST", "/api/auth/login", { email: athleteEmail.toUpperCase(), password: "smoke-pass-123" });
@@ -347,15 +372,23 @@ async function main() {
   r = await api("GET", "/api/coach/verification", null, otherCoachToken);
   check(r.body.status === "rejected" && r.body.note === "Smoke test: access removed", "the coach sees the admin's reason");
 
-  // --- official test: one-time start code with a random signal ---
+  // --- official test: one-time start code with ONE random command ---
   r = await api("POST", "/api/challenges", { testType: "squat" }, coachToken);
   check(r.status === 403, "a coach can't start an official test -> 403");
   r = await api("POST", "/api/challenges", { testType: "burpee" }, athleteToken);
   check(r.status === 400 && r.body.error === "invalid_test_type", "POST /api/challenges rejects an unknown test");
   r = await api("POST", "/api/challenges", { testType: "squat" }, athleteToken);
   const challenge = r.body;
-  check(r.status === 201 && challenge.raises >= 2 && challenge.raises <= 4 && challenge.signalSeconds === 8,
-    `POST /api/challenges -> start signal "raise both hands ${challenge.raises} times"`);
+  check(r.status === 201 && ["both_hands", "one_hand", "clap"].includes(challenge.action) &&
+    challenge.count >= 1 && challenge.count <= 3 && challenge.signalSeconds === 8 && challenge.instruction,
+    `POST /api/challenges -> random start command "${challenge.instruction}"`);
+  // Over many codes, every action and every count comes up (it really is random).
+  const seenCommands = new Set();
+  for (let i = 0; i < 40; i++) {
+    const c = (await api("POST", "/api/challenges", { testType: "squat" }, athleteToken)).body;
+    seenCommands.add(`${c.action}-${c.count}`);
+  }
+  check(seenCommands.size >= 7, `40 start codes -> ${seenCommands.size} of the 9 different commands`);
 
   const squats = uniqueCopy("squats.mp4");
   r = await uploadForm(squats, "squat", athleteToken, { challengeId: "made-up-code" });
@@ -374,8 +407,9 @@ async function main() {
   r = await api("GET", `/api/results/${done4.resultId}`, null, athleteToken);
   const official = r.body;
   // The sample video was NOT recorded with the signal, so the check must fail and flag it.
-  check(official.official === true && official.liveCheck?.asked === challenge.raises && official.liveCheck.passed === false,
-    `official result: asked ${official.liveCheck?.asked} hand raises, AI saw ${official.liveCheck?.seen} -> not live`, official.liveCheck);
+  check(official.official === true && official.liveCheck?.action === challenge.action &&
+    official.liveCheck.asked === challenge.count && official.liveCheck.passed === false,
+    `official result: asked "${challenge.instruction}", AI saw ${official.liveCheck?.seen} -> not live`, official.liveCheck);
   check(official.review.status === "pending" && official.review.reasons.some((x) => x.code === "live_check_failed"),
     "an official test without the start signal is flagged 'needs review'");
   r = await api("GET", "/api/leaderboard?testType=situp&official=true&limit=100", null, coachToken);

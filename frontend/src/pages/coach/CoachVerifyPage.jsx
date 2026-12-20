@@ -1,4 +1,6 @@
-// Coach: prove you are a real coach. Until the admin checks the ID, no athlete data is shown.
+// Coach: prove you are a real coach. Until then, no athlete data is shown. Two ways:
+//   1. automatic: official email (e.g. @sai.gov.in) -> click the link in the email -> verified
+//   2. by hand:   ID photo -> the admin checks it
 //   not sent / rejected -> form (organisation, position, ID number, photo or PDF of the ID)
 //   pending             -> "waiting for the admin" + Check again
 //   verified            -> straight on to the leaderboard
@@ -46,9 +48,12 @@ export default function CoachVerifyPage() {
       </div>
       <ErrorMessage error={error} />
 
+      <OfficialEmailBox info={info} onSent={setInfo} />
+
       {info.status === "pending" ? (
         <div className="card space-y-3 border-sky-200 bg-sky-50">
           <p className="font-semibold text-sky-900">⏳ Thank you! The admin is checking your ID.</p>
+          <p className="text-sm text-sky-900">This is done by a person, so it can take a while.</p>
           <ul className="space-y-1 text-sm text-sky-900">
             <li>Organisation: {info.organisation}</li>
             <li>Position: {info.position}</li>
@@ -70,6 +75,7 @@ export default function CoachVerifyPage() {
               <p>Please check your details and send them again.</p>
             </div>
           )}
+          <h2 className="pt-2 font-bold">Or send your coach ID to the admin</h2>
           <VerifyForm previous={info} onSent={setInfo} />
         </>
       )}
@@ -77,6 +83,51 @@ export default function CoachVerifyPage() {
   );
 }
 
+// 1. Automatic check: we email a one-time link to an official address.
+function OfficialEmailBox({ info, onSent }) {
+  const [workEmail, setWorkEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const domains = info.officialDomains.map((d) => "@" + d).join(", ");
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      onSent(await api.sendCoachEmailLink(workEmail));
+    } catch (err) {
+      setError(err);
+    }
+    setBusy(false);
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="card space-y-3 border-teal-200 bg-teal-50">
+      <div>
+        <h2 className="font-bold text-teal-900">⚡ Fastest: verify with your official email</h2>
+        <p className="text-sm text-teal-900">
+          Have an email at {domains}? We send a link to it. Click it and you are verified at once, no waiting for the admin.
+        </p>
+      </div>
+      <ErrorMessage error={error} />
+      {info.emailLinkSentTo && (
+        <p className="rounded bg-white p-2 text-sm text-teal-900">
+          📧 Link sent to <b>{info.emailLinkSentTo}</b>. Open that inbox and click the link (it works for 30 minutes).
+        </p>
+      )}
+      <div className="flex gap-2">
+        <input type="email" className="input" required placeholder={`name${"@" + info.officialDomains[0]}`}
+          value={workEmail} onChange={(e) => setWorkEmail(e.target.value)} aria-label="Official email" />
+        <button className="btn-primary shrink-0" disabled={busy}>
+          {busy && <Spinner className="h-4 w-4" />} {info.emailLinkSentTo ? "Send again" : "Send link"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// 2. By hand: details + ID photo, checked by the admin.
 function VerifyForm({ previous, onSent }) {
   const [form, setForm] = useState({
     organisation: previous.organisation || "",

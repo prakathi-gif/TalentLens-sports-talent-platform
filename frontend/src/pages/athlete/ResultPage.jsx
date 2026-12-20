@@ -8,6 +8,10 @@ import { DemoTag, ErrorMessage, Loading, PercentileBadge, TEST_NAMES, formatDate
 const GENDER_WORD = { male: "male", female: "female", other: "" };
 
 // viewer="coach" when a coach opens it: different back link, no "take the test again" buttons.
+// How a start signal action is written ("both_hands" -> "raise both hands").
+const SIGNAL_TEXT = { both_hands: "raise both hands", one_hand: "raise one hand", clap: "clap" };
+const signalText = (live) => SIGNAL_TEXT[live?.action] || "raise both hands";
+
 export default function ResultPage({ viewer = "athlete" }) {
   const { resultId } = useParams();
   const [result, setResult] = useState(null);
@@ -130,9 +134,12 @@ export default function ResultPage({ viewer = "athlete" }) {
 
       {result.official ? (
         result.liveCheck?.passed ? (
-          <p className="text-sm text-teal-700">🏅 Official test: recorded live (start signal done: hands raised {result.liveCheck.seen} times).</p>
+          <p className="text-sm text-teal-700">🏅 Official test: recorded live (start signal done: {signalText(result.liveCheck)} {result.liveCheck.seen} times).</p>
         ) : (
-          <p className="text-sm text-amber-800">🏅 Official test, but the start signal wasn't seen (asked {result.liveCheck?.asked}, saw {result.liveCheck?.seen}).</p>
+          <p className="text-sm text-amber-800">
+            🏅 Official test, but the start signal wasn't seen (asked: {signalText(result.liveCheck)} {result.liveCheck?.asked} times, the AI saw{" "}
+            {result.liveCheck?.seen}).
+          </p>
         )
       ) : (
         !result.isDemo && <p className="text-sm text-slate-500">🔁 Practice test (not an official live recording).</p>

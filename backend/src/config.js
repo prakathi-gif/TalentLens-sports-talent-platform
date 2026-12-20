@@ -63,6 +63,7 @@ module.exports = {
   uploadsDir: path.join(STORAGE_DIR, "uploads"),     // original videos
   annotatedDir: path.join(STORAGE_DIR, "annotated"), // videos with skeleton overlay
   coachIdsDir: path.join(STORAGE_DIR, "coach-ids"),   // coaches' ID photos: PRIVATE, never served
+  devOutboxDir: path.join(STORAGE_DIR, "dev-outbox"), // emails saved here when no SMTP_HOST is set
   dataDir: path.join(STORAGE_DIR, "data"),           // old JSON data (read by npm run migrate)
 
   // Upload rules.
@@ -79,13 +80,39 @@ module.exports = {
   coachVerification: {
     maxDocumentMb: 5,
     allowedDocumentExtensions: [".jpg", ".jpeg", ".png", ".webp", ".pdf"],
+    // Automatic check: a coach who proves they own an email at one of these organisations
+    // (by clicking a link sent to it) is verified at once. Sub-domains count too
+    // (e.g. "sai.gov.in" also allows "chennai.sai.gov.in"). Everyone else: the ID check.
+    // Change it with OFFICIAL_COACH_DOMAINS=sai.gov.in,myacademy.org (comma separated).
+    officialEmailDomains: (process.env.OFFICIAL_COACH_DOMAINS || "sai.gov.in")
+      .split(",").map((d) => d.trim().toLowerCase()).filter(Boolean),
+    emailLinkMinutes: 30,   // the link in the email works for this long, once
   },
 
-  // Official (live) tests: recorded in the app, starting with a random signal
-  // "raise both hands above your head N times". Practice tests can still be uploaded.
+  // Where links in emails point to (the website).
+  appUrl: process.env.APP_URL || process.env.CORS_ORIGIN || "http://localhost:5173",
+
+  // Sending emails (any SMTP service, e.g. Brevo or Gmail with an app password).
+  // Not set = emails are saved as files in storage/dev-outbox instead (fine on my PC).
+  smtp: {
+    host: process.env.SMTP_HOST || "",
+    port: Number(process.env.SMTP_PORT || 587),
+    user: process.env.SMTP_USER || "",
+    pass: process.env.SMTP_PASS || "",
+    from: process.env.SMTP_FROM || "TalentLens <no-reply@talentlens.local>",
+  },
+
+  // Official (live) tests: recorded in the app, starting with ONE random command, e.g.
+  // "raise one hand 2 times" or "clap 3 times". Practice tests can still be uploaded.
+  // 3 actions x 3 counts = 9 possible commands, so a guess is right only 1 time in 9.
   liveTest: {
-    minRaises: 2,
-    maxRaises: 4,
+    actions: {
+      both_hands: "Raise both hands above your head",
+      one_hand: "Raise one hand above your head",
+      clap: "Clap your hands",
+    },
+    minCount: 1,
+    maxCount: 3,
     signalSeconds: 8,     // the start signal part at the beginning of the recording
     expiresMinutes: 15,   // a start code must be used within this time, and only once
   },

@@ -30,7 +30,8 @@ def check_integrity(keypoints, result):
 
     live = result.get("live_check")
     if live and not live["passed"]:
-        flag("live_check_failed", asked=live["asked"], seen=live["seen"])
+        flag("live_check_failed", command=config.SIGNAL_COMMANDS[live["action"]],
+             asked=live["asked"], seen=live["seen"])
     _check_exercise(result, flag)
     _check_gaps(keypoints, flag)
     _check_person_change(keypoints, flag)

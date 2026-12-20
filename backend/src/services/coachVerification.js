@@ -1,11 +1,22 @@
-// Coach verification: the admin checks a coach's ID before they can see athlete data.
-// Used by the admin command (scripts/coaches.js) and the smoke test.
+// Coach verification. Two ways to become a verified coach:
+//   1. automatic: click a link sent to an official email (a domain in config.js)
+//   2. by hand:   send an ID photo, the admin checks it (scripts/coaches.js)
+const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const config = require("../config");
 const db = require("../data");
 
 const DECISIONS = { approve: "verified", reject: "rejected" };
+
+// Is this email at one of the official organisations? ("sai.gov.in" also allows "x.sai.gov.in")
+function isOfficialEmail(email) {
+  const domain = String(email).split("@").pop().toLowerCase();
+  return config.coachVerification.officialEmailDomains.some((d) => domain === d || domain.endsWith("." + d));
+}
+
+// Only a hash of the link code is saved, so even someone reading the database can't use it.
+const hashToken = (token) => crypto.createHash("sha256").update(String(token)).digest("hex");
 
 // The full path of a coach's ID file on this computer (for the admin to open).
 function documentPath(user) {
@@ -27,6 +38,7 @@ async function decideCoach(email, decision, note = "") {
   // A rejected coach can send a new ID. "reject" on a verified coach switches them off again.
   return db.updateUser(user.id, {
     "coachVerification.status": status,
+    ...(decision === "approve" ? { "coachVerification.method": "id_document" } : {}),
     "coachVerification.reviewedAt": new Date(),
     "coachVerification.note": String(note).slice(0, 500),
   });
@@ -48,4 +60,4 @@ function looksLikeDocument(filePath) {
   );
 }
 
-module.exports = { decideCoach, documentPath, looksLikeDocument };
+module.exports = { decideCoach, documentPath, looksLikeDocument, isOfficialEmail, hashToken };

@@ -91,4 +91,4 @@ function validateLogin(body) {
   return { email: body.email.trim().toLowerCase(), password: body.password };
 }
 
-module.exports = { validateAthlete, validateTestType, validateRegistration, validateLogin };
+module.exports = { validateAthlete, validateTestType, validateRegistration, validateLogin, EMAIL_PATTERN };

@@ -2,7 +2,10 @@
 //   GET  - my verification status
 //   POST - send my details + a photo/scan of my coach ID (form fields:
 //          organisation, position, idNumber, document)
-// The admin then approves or rejects with:  npm run coaches  (scripts/coaches.js)
+//          The admin then approves or rejects with:  npm run coaches  (scripts/coaches.js)
+//   POST /email          { workEmail }  - AUTOMATIC check: email a one-time link to an
+//                                          official address (domains in config.js)
+//   POST /email/confirm  { token }      - the link was clicked: verified at once
 // Until approved, the coach sees NO athlete data (middleware/auth.js requireVerifiedCoach).
 const fs = require("fs");
 const path = require("path");
@@ -14,7 +17,9 @@ const db = require("../data");
 const AppError = require("../utils/AppError");
 const { requireAuth, requireRole } = require("../middleware/auth");
 const { uploadLimiter } = require("../middleware/rateLimits");
-const { looksLikeDocument } = require("../services/coachVerification");
+const { looksLikeDocument, isOfficialEmail, hashToken } = require("../services/coachVerification");
+const { sendMail } = require("../services/mailer");
+const { EMAIL_PATTERN } = require("../utils/validation");
 
 const rules = config.coachVerification;
 fs.mkdirSync(config.coachIdsDir, { recursive: true });
@@ -35,6 +40,29 @@ const uploadDocument = multer({
 }).single("document");
 
 const router = express.Router();
+
+// The link in the email. No login needed: the secret code in the link is the proof
+// (it may be opened on another device). It works once, and only until it expires.
+router.post("/email/confirm", async (req, res) => {
+  const token = typeof req.body?.token === "string" ? req.body.token : "";
+  const user = token && (await db.getCoachByEmailToken(hashToken(token)));
+  if (!user) throw new AppError(400, "invalid_link", "This link is wrong, already used or expired. Please ask for a new one.");
+  const workEmail = user.coachVerification.workEmail;
+  if (await db.isWorkEmailTaken(workEmail, user.id)) {
+    throw new AppError(409, "email_in_use", "This official email is already used by another coach account.");
+  }
+
+  await db.updateUser(user.id, {
+    "coachVerification.status": "verified",
+    "coachVerification.method": "official_email",
+    "coachVerification.reviewedAt": new Date(),
+    "coachVerification.note": "",
+    "coachVerification.emailTokenHash": null,
+    "coachVerification.emailTokenExpires": null,
+  });
+  res.json({ status: "verified", workEmail });
+});
+
 router.use(requireAuth, requireRole("coach"));
 
 // Only what the coach needs to see (not the file's location on the server).
@@ -49,6 +77,11 @@ function statusView(user) {
     submittedAt: v.submittedAt || null,
     reviewedAt: v.reviewedAt || null,
     note: v.note || "",
+    method: v.method || null,
+    // Automatic check: the official email a link was sent to (while the link still works).
+    emailLinkSentTo: v.emailTokenExpires && new Date(v.emailTokenExpires) > new Date() ? v.workEmail : null,
+    workEmail: v.status === "verified" ? v.workEmail || null : null,
+    officialDomains: config.coachVerification.officialEmailDomains,
   };
 }
 
@@ -97,6 +130,45 @@ router.post("/", uploadLimiter, uploadDocument, async (req, res) => {
     removeUpload();
     throw err;
   }
+});
+
+// AUTOMATIC check, step 1: send a one-time link to the coach's official email.
+router.post("/email", uploadLimiter, async (req, res) => {
+  const workEmail = typeof req.body?.workEmail === "string" ? req.body.workEmail.trim().toLowerCase() : "";
+  if (!EMAIL_PATTERN.test(workEmail) || workEmail.length > 200) {
+    throw new AppError(400, "validation_error", "Please enter a valid email address.");
+  }
+  if (!isOfficialEmail(workEmail)) {
+    throw new AppError(400, "not_official_email",
+      `Only emails at ${rules.officialEmailDomains.map((d) => "@" + d).join(", ")} are checked automatically. ` +
+      "Please send your ID below instead.");
+  }
+  const user = await db.getUser(req.user.id);
+  if (user.coachVerification?.status === "verified") {
+    throw new AppError(409, "already_verified", "Your coach account is already verified.");
+  }
+  if (await db.isWorkEmailTaken(workEmail, user.id)) {
+    throw new AppError(409, "email_in_use", "This official email is already used by another coach account.");
+  }
+
+  const token = crypto.randomBytes(32).toString("hex");     // secret, only in the email
+  const expires = new Date(Date.now() + rules.emailLinkMinutes * 60 * 1000);
+  const link = { workEmail, emailTokenHash: hashToken(token), emailTokenExpires: expires };
+  // Old accounts may have no verification details yet: then create them.
+  const changes = user.coachVerification
+    ? Object.fromEntries(Object.entries(link).map(([k, v]) => [`coachVerification.${k}`, v]))
+    : { coachVerification: { status: "unsubmitted", ...link } };
+  const updated = await db.updateUser(user.id, changes);
+
+  await sendMail({
+    to: workEmail,
+    subject: "TalentLens: confirm you are a coach",
+    text:
+      `Hello ${user.name},\n\nClick this link to verify your TalentLens coach account:\n` +
+      `${config.appUrl}/coach/verify-email?token=${token}\n\n` +
+      `It works once, for ${rules.emailLinkMinutes} minutes. If you didn't ask for this, ignore this email.`,
+  });
+  res.json(statusView(updated));
 });
 
 module.exports = router;

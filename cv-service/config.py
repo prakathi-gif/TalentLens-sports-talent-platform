@@ -228,7 +228,7 @@ REVIEW_MESSAGES = {
     "person_changed": "The person in the video seems to change at {time:.1f}s.",
     "reps_too_fast": "Reps are faster than humanly likely ({seconds:.2f}s each) - the video may be sped up.",
     "jump_too_high": "A {height:.0f} cm jump is higher than believable.",
-    "live_check_failed": "Official test: the start signal wasn't done - asked to raise both hands {asked} times, the AI saw {seen}. The video may not have been recorded live.",
+    "live_check_failed": "Official test: the start signal wasn't done - asked: {command} {asked} times, the AI saw {seen}. The video may not have been recorded live.",
     "jump_timing_mismatch": "Flight time and body movement don't agree ({flight:.0f} cm vs {body:.0f} cm) - the video may be slowed down or sped up.",
 }
 
@@ -239,11 +239,25 @@ LYING_TORSO_TILT = 50
 # ---------------------------------------------------------------------------
 # Live official test: the random start signal (see core/liveness.py)
 # ---------------------------------------------------------------------------
-# The app asks "raise both hands above your head N times" (N is random) at the
-# start of the recording. A video recorded earlier can't know N, so seeing the
-# right number of raises proves the video was recorded live, just now.
-# The backend sends N and how long the signal part lasts (challenge_seconds).
+# The app gives ONE random command at the start of the recording, e.g.
+# "raise one hand 2 times" or "clap 3 times". A video recorded earlier can't know
+# the command, so seeing it done proves the video was recorded live, just now.
+# The backend sends the action, the count and how long the signal part lasts.
 LIVENESS = {
     "extra_seconds": 1.0,    # also look a little after the signal time (people are slow)
     "min_up_seconds": 0.15,  # hands must stay up this long to count (ignores flicker)
+    # Claps: distance between the wrists, measured in torso lengths (shoulder to hip).
+    "clap_together": 0.3,    # closer than this = hands together
+    "clap_apart": 0.5,       # further than this = hands apart again (ready for the next clap)
+    # Facing the camera: shoulder width (left to right) at least this many torso lengths.
+    # Side-on the shoulders overlap (~0.1); facing the camera they are ~0.7.
+    "min_facing": 0.4,
+    "min_knee_angle": 150,   # standing straight: knees at least this straight (squatting isn't)
+    "clap_max_seconds": 0.25, # a clap = hands from apart to together within this time
+}
+# How each action is written in the "needs review" message.
+SIGNAL_COMMANDS = {
+    "both_hands": "raise both hands",
+    "one_hand": "raise one hand",
+    "clap": "clap",
 }

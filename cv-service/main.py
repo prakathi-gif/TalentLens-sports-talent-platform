@@ -38,6 +38,8 @@ app = FastAPI(title="TalentLens CV Service", version="1.0.0")
 # Allowed test types, built from config.py. Using an Enum makes the /docs page
 # show a dropdown (situp / pushup / squat) instead of a free text box.
 TestType = Enum("TestType", {name: name for name in config.EXERCISES}, type=str)
+# The live start signal actions (official tests).
+SignalAction = Enum("SignalAction", {name: name for name in config.SIGNAL_COMMANDS}, type=str)
 
 # Annotated videos are served as static files, e.g. /videos/<id>.mp4
 app.mount("/videos", StaticFiles(directory=config.ANNOTATED_DIR), name="videos")
@@ -130,9 +132,11 @@ def analyze(
     athlete_height_cm: Optional[float] = Form(
         None, gt=50, lt=260, description="Athlete's height in cm (optional). The jump test uses it to "
                                          "double-check the jump height."),
-    challenge_raises: Optional[int] = Form(
-        None, ge=1, le=9, description="Official tests: how many times the athlete was asked to raise "
-                                      "both hands at the start (the live start signal)."),
+    challenge_action: Optional[SignalAction] = Form(
+        None, description="Official tests: the start signal the athlete was asked to do "
+                          "(both_hands / one_hand / clap)."),
+    challenge_count: Optional[int] = Form(
+        None, ge=1, le=9, description="Official tests: how many times (the live start signal)."),
     challenge_seconds: float = Form(
         8, ge=2, le=30, description="Official tests: how long the start signal part lasts, in seconds."),
 ):
@@ -168,7 +172,8 @@ def analyze(
         # 4. Quality check, rep counting, form feedback, annotated video
         result = analyze_video(upload_path, test_type, annotated_path, keypoints=keypoints,
                                athlete_height_cm=athlete_height_cm,
-                               challenge_raises=challenge_raises, challenge_seconds=challenge_seconds)
+                               challenge_action=challenge_action.value if challenge_action else None,
+                               challenge_count=challenge_count, challenge_seconds=challenge_seconds)
     finally:
         # We don't need our temporary copy of the upload any more.
         if os.path.exists(upload_path):

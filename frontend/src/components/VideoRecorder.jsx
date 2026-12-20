@@ -12,6 +12,8 @@ import { askTiltPermission, usePhoneTilt } from "./usePhoneTilt";
 
 const MAX_SECONDS = 90;              // stop automatically after this long
 const COUNTDOWN_FROM = 3;
+// Picture shown with the start command (official tests).
+const SIGNAL_ICONS = { both_hands: "🙌", one_hand: "✋", clap: "👏" };
 const VIDEO_BITS_PER_SECOND = 2_000_000; // about 15 MB per minute at 720p
 
 // Pick a video format this browser can record (Chrome/Edge/Firefox: webm, Safari: mp4).
@@ -34,7 +36,7 @@ function speak(text) {
 }
 
 // layout: "lying" (sit-ups, push-ups: wide box) or "standing" (squats, jump: tall box)
-// getSignal: async () => { challengeId, raises, signalSeconds } for official tests, or undefined
+// getSignal: async () => { challengeId, action, count, instruction, signalSeconds } for official tests, or undefined
 export default function VideoRecorder({ onRecorded, layout = "standing", getSignal }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
@@ -100,7 +102,7 @@ export default function VideoRecorder({ onRecorded, layout = "standing", getSign
     setSignal(newSignal);
     setCount(COUNTDOWN_FROM);
     setStage("countdown");
-    if (newSignal) speak(`When recording starts, raise both hands above your head ${newSignal.raises} times. Then start the test.`);
+    if (newSignal) speak(`When recording starts, stand facing the camera. ${newSignal.instruction}. Then start the test.`);
   }
 
   function startRecording() {
@@ -125,7 +127,7 @@ export default function VideoRecorder({ onRecorded, layout = "standing", getSign
     recorderRef.current = recorder;
     setSeconds(0);
     setStage("recording");
-    if (signalRef.current) speak(`Raise both hands above your head ${signalRef.current.raises} times.`);
+    if (signalRef.current) speak(`Face the camera. ${signalRef.current.instruction}.`);
   }
 
   function stopRecording() {
@@ -202,10 +204,9 @@ export default function VideoRecorder({ onRecorded, layout = "standing", getSign
         {inSignal && (
           <div className="absolute inset-0 grid place-items-center bg-black/50 p-4 text-center text-white">
             <div>
-              <p className="text-5xl">🙌</p>
-              <p className="mt-2 text-2xl font-extrabold sm:text-3xl">
-                Stand up and raise both hands above your head {signal.raises} times
-              </p>
+              <p className="text-5xl">{SIGNAL_ICONS[signal.action] || "🙌"}</p>
+              <p className="mt-2 text-2xl font-extrabold sm:text-3xl">{signal.instruction}</p>
+              <p className="mt-1 text-base">Stand straight and face the camera</p>
               <p className="mt-2 text-lg">Then start the test in {signal.signalSeconds - seconds}s</p>
             </div>
           </div>
