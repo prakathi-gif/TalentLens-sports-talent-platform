@@ -1,5 +1,5 @@
 // Coach features (logged-in, VERIFIED coaches only):
-//   GET    /api/leaderboard?testType=situp&ageGroup=14-17&gender=female&region=Kerala&limit=20
+//   GET    /api/leaderboard?testType=situp&ageGroup=14-17&gender=female&region=Kerala&official=true&limit=20
 //   GET    /api/shortlist             - MY shortlist
 //   POST   /api/shortlist             body: { athleteId, note? }
 //   DELETE /api/shortlist/:id
@@ -40,8 +40,12 @@ leaderboardRouter.get("/", async (req, res) => {
     throw new AppError(400, "invalid_limit", "limit must be a whole number from 1 to 100.");
   }
 
-  const entries = await db.getLeaderboard({ testType, ageGroup, gender, region, limit });
-  res.json({ filters: { testType, ageGroup: ageGroup || null, gender: gender || null, region: region || null }, entries });
+  const officialOnly = req.query.official === "true"; // only live-recorded official tests
+  const entries = await db.getLeaderboard({ testType, ageGroup, gender, region, officialOnly, limit });
+  res.json({
+    filters: { testType, ageGroup: ageGroup || null, gender: gender || null, region: region || null, official: officialOnly },
+    entries,
+  });
 });
 
 shortlistRouter.get("/", async (req, res) => {

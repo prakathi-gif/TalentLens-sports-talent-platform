@@ -81,6 +81,15 @@ module.exports = {
     allowedDocumentExtensions: [".jpg", ".jpeg", ".png", ".webp", ".pdf"],
   },
 
+  // Official (live) tests: recorded in the app, starting with a random signal
+  // "raise both hands above your head N times". Practice tests can still be uploaded.
+  liveTest: {
+    minRaises: 2,
+    maxRaises: 4,
+    signalSeconds: 8,     // the start signal part at the beginning of the recording
+    expiresMinutes: 15,   // a start code must be used within this time, and only once
+  },
+
   // Stage 10 cheat detection. A flagged result is hidden from the leaderboard,
   // analytics and badges until a coach approves it.
   review: {

@@ -75,6 +75,8 @@ const jobSchema = new Schema(
     originalName: String,
     sizeBytes: Number,
     videoHash: { type: String, default: null }, // SHA-256 of the file: finds the same video uploaded twice (Stage 10)
+    official: { type: Boolean, default: false }, // recorded live in the app with a start signal
+    challenge: { type: Schema.Types.Mixed, default: null }, // { raises, signalSeconds } the athlete was asked to do
     status: { type: String, enum: ["queued", "processing", "done", "failed"], default: "queued" },
     resultId: { type: String, default: null },
     error: { type: String, default: null },     // why it failed (final)
@@ -135,6 +137,9 @@ const resultSchema = new Schema(
     // Stage 9: my trained model's opinion of WHICH exercise is in the video (null if no model)
     exerciseCheck: { type: Schema.Types.Mixed, default: null },
     review: { type: reviewSchema, default: () => ({}) },
+    // Official test: was the random start signal done? { asked, seen, passed } (null for practice)
+    official: { type: Boolean, default: false },
+    liveCheck: { type: Schema.Types.Mixed, default: null },
     originalVideoUrl: { type: String, default: null },
     annotatedVideoUrl: { type: String, default: null },
     isDemo: { type: Boolean, default: false },
@@ -144,6 +149,23 @@ const resultSchema = new Schema(
 resultSchema.index({ athleteId: 1, createdAt: -1 });           // an athlete's history, newest first
 resultSchema.index({ testType: 1, status: 1, score: -1 });     // leaderboard + analytics
 resultSchema.index({ "review.status": 1, createdAt: 1 });      // coach review list
+
+// ---------- start codes for official tests -----------------------------------------
+// "Raise both hands N times": made just before recording, used once, expires soon.
+const challengeSchema = new Schema(
+  {
+    _id: id,
+    athleteId: { type: String, required: true },
+    testType: { type: String, enum: TEST_IDS, required: true },
+    raises: { type: Number, required: true },
+    signalSeconds: { type: Number, required: true },
+    expiresAt: { type: Date, required: true },
+    usedAt: { type: Date, default: null },
+  },
+  options
+);
+// MongoDB deletes old start codes by itself one day after they expire (a "TTL index").
+challengeSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 24 * 60 * 60 });
 
 // ---------- coach shortlists --------------------------------------------------------
 const shortlistSchema = new Schema(
@@ -163,4 +185,5 @@ module.exports = {
   Job: mongoose.model("Job", jobSchema),
   Result: mongoose.model("Result", resultSchema),
   Shortlist: mongoose.model("Shortlist", shortlistSchema),
+  Challenge: mongoose.model("Challenge", challengeSchema),
 };

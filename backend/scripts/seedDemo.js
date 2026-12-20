@@ -113,6 +113,7 @@ async function main() {
         quality: { passed: true, reasons: [], stats: {} },
         originalVideoUrl: null,
         annotatedVideoUrl: null,
+        official: true, // demo results stand for properly recorded official tests
         isDemo: true,
       });
       resultCount++;

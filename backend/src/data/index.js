@@ -9,14 +9,14 @@
 // =============================================================================
 const mongoose = require("mongoose");
 const config = require("../config");
-const { User, Athlete, Job, Result, Shortlist } = require("./models");
+const { User, Athlete, Job, Result, Shortlist, Challenge } = require("./models");
 
 // ---------- connection ----------------------------------------------------------
 async function connect(uri = config.mongoUri) {
   // Fail after 5 s instead of waiting forever if MongoDB isn't running.
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
   // Make sure every index exists before we start (e.g. the unique email index).
-  await Promise.all([User, Athlete, Job, Result, Shortlist].map((model) => model.init()));
+  await Promise.all([User, Athlete, Job, Result, Shortlist, Challenge].map((model) => model.init()));
 }
 
 function disconnect() {
@@ -167,8 +167,9 @@ async function countResults(filters) {
 //
 // This is an AGGREGATION PIPELINE: MongoDB runs the steps one after another,
 // like an assembly line, and only the final list is sent back to Node.
-async function getLeaderboard({ testType, ageGroup, gender, region, limit = 50 }) {
+async function getLeaderboard({ testType, ageGroup, gender, region, officialOnly = false, limit = 50 }) {
   const match = { ...groupFilter({ testType, ageGroup, gender }), status: "ok", ...COUNTS_FOR_RANKING };
+  if (officialOnly) match.official = true; // only tests recorded live with the start signal
   if (region) match.region = sameTextRegex(region);
 
   const pipeline = [
@@ -195,9 +196,28 @@ async function getLeaderboard({ testType, ageGroup, gender, region, limit = 50 }
     percentile: r.percentile,
     repCount: r.repCount,
     goodRepCount: r.goodRepCount,
+    official: Boolean(r.official),
     resultId: r._id,
     testedAt: r.createdAt,
   }));
+}
+
+// ---------- start codes (official tests) ---------------------------------------------------
+async function createChallenge(data) {
+  return plain(await Challenge.create(data));
+}
+
+// Marks the code as used and returns it, in ONE step - so the same code can never be used
+// twice, even by two uploads at the same moment. null = wrong, expired or already used.
+async function useChallenge(id, athleteId, testType) {
+  const now = new Date();
+  return plain(
+    await Challenge.findOneAndUpdate(
+      { _id: id, athleteId, testType, usedAt: null, expiresAt: { $gt: now } },
+      { usedAt: now },
+      after
+    ).lean()
+  );
 }
 
 // ---------- coach shortlist ----------------------------------------------------------------
@@ -229,4 +249,5 @@ module.exports = {
   createJob, getJob, updateJob, listUnfinishedJobs, listJobsWithSameVideo,
   createResult, getResult, updateResult, listResultsByAthlete, countResults, getLeaderboard, listReviews,
   addToShortlist, findShortlistEntry, listShortlist, removeFromShortlist,
+  createChallenge, useChallenge,
 };

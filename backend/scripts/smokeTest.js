@@ -54,10 +54,11 @@ async function api(method, url, body, token) {
   return { status: res.status, body: text ? JSON.parse(text) : null, headers: res.headers };
 }
 
-async function uploadForm(file, testType, token) {
+async function uploadForm(file, testType, token, extra = {}) {
   const form = new FormData();
   if (file) form.append("video", await fs.openAsBlob(file.path), file.name);
   if (testType) form.append("testType", testType);
+  for (const [key, value] of Object.entries(extra)) form.append(key, value);
   return api("POST", "/api/uploads", form, token);
 }
 
@@ -345,6 +346,42 @@ async function main() {
   check(r.status === 403 && r.body.error === "coach_not_verified", "the admin can switch a coach off again (reject) -> 403");
   r = await api("GET", "/api/coach/verification", null, otherCoachToken);
   check(r.body.status === "rejected" && r.body.note === "Smoke test: access removed", "the coach sees the admin's reason");
+
+  // --- official test: one-time start code with a random signal ---
+  r = await api("POST", "/api/challenges", { testType: "squat" }, coachToken);
+  check(r.status === 403, "a coach can't start an official test -> 403");
+  r = await api("POST", "/api/challenges", { testType: "burpee" }, athleteToken);
+  check(r.status === 400 && r.body.error === "invalid_test_type", "POST /api/challenges rejects an unknown test");
+  r = await api("POST", "/api/challenges", { testType: "squat" }, athleteToken);
+  const challenge = r.body;
+  check(r.status === 201 && challenge.raises >= 2 && challenge.raises <= 4 && challenge.signalSeconds === 8,
+    `POST /api/challenges -> start signal "raise both hands ${challenge.raises} times"`);
+
+  const squats = uniqueCopy("squats.mp4");
+  r = await uploadForm(squats, "squat", athleteToken, { challengeId: "made-up-code" });
+  check(r.status === 400 && r.body.error === "invalid_challenge", "an official upload with a made-up start code -> 400");
+  r = await uploadForm(squats, "pushup", athleteToken, { challengeId: challenge.challengeId });
+  check(r.status === 400 && r.body.error === "invalid_challenge", "a start code for squats can't be used for push-ups -> 400");
+  const up4 = await uploadForm(squats, "squat", athleteToken, { challengeId: challenge.challengeId });
+  check(up4.status === 202, "an official upload with the right start code -> 202");
+  r = await uploadForm(squats, "squat", athleteToken, { challengeId: challenge.challengeId });
+  check(r.status === 400 && r.body.error === "invalid_challenge", "the same start code can't be used twice -> 400");
+
+  const officialSocket = await connectSocket(athleteToken);
+  console.log("     ...waiting for the official test video to be analysed");
+  const done4 = await watchJob(officialSocket, up4.body.jobId, []);
+  officialSocket.close();
+  r = await api("GET", `/api/results/${done4.resultId}`, null, athleteToken);
+  const official = r.body;
+  // The sample video was NOT recorded with the signal, so the check must fail and flag it.
+  check(official.official === true && official.liveCheck?.asked === challenge.raises && official.liveCheck.passed === false,
+    `official result: asked ${official.liveCheck?.asked} hand raises, AI saw ${official.liveCheck?.seen} -> not live`, official.liveCheck);
+  check(official.review.status === "pending" && official.review.reasons.some((x) => x.code === "live_check_failed"),
+    "an official test without the start signal is flagged 'needs review'");
+  r = await api("GET", "/api/leaderboard?testType=situp&official=true&limit=100", null, coachToken);
+  check(r.status === 200 && r.body.filters.official === true && r.body.entries.every((e) => e.official) &&
+    !r.body.entries.some((e) => e.athleteId === athlete.id),
+    "leaderboard 'official only' filter hides practice uploads");
 
   // --- cheat detection (Stage 10): another athlete uploads the SAME video file ---
   const copyRegion = `Smoke Region ${RUN}`; // unique, so the leaderboard filter only finds this run

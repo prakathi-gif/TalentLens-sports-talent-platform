@@ -1,5 +1,6 @@
 // POST /api/uploads - upload a test video. Saves the file, creates a job and queues it.
-// Athletes only. Form fields: video (file), testType. The athlete comes from the login token.
+// Athletes only. Form fields: video (file), testType, challengeId (official tests only).
+// The athlete comes from the login token.
 const fs = require("fs");
 const express = require("express");
 const db = require("../data");
@@ -23,6 +24,16 @@ router.post("/", requireAuth, requireRole("athlete"), uploadLimiter, uploadVideo
     const athlete = req.user.athleteId && (await db.getAthlete(req.user.athleteId));
     if (!athlete) throw new AppError(400, "profile_required", "Please create your athlete profile first.");
 
+    // Official test: the one-time start code from POST /api/challenges (used up here).
+    let challenge = null;
+    if (req.body.challengeId) {
+      challenge = await db.useChallenge(String(req.body.challengeId), athlete.id, testType);
+      if (!challenge) {
+        throw new AppError(400, "invalid_challenge",
+          "This official test start code is wrong, expired or already used. Please record the test again.");
+      }
+    }
+
     const job = await db.createJob({
       athleteId: athlete.id,
       testType,
@@ -30,6 +41,8 @@ router.post("/", requireAuth, requireRole("athlete"), uploadLimiter, uploadVideo
       originalName: req.file.originalname,
       sizeBytes: req.file.size,
       videoHash: await hashFile(req.file.path),
+      official: Boolean(challenge),
+      challenge: challenge ? { raises: challenge.raises, signalSeconds: challenge.signalSeconds } : null,
       status: "queued",
       resultId: null,
       error: null,

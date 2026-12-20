@@ -130,6 +130,11 @@ def analyze(
     athlete_height_cm: Optional[float] = Form(
         None, gt=50, lt=260, description="Athlete's height in cm (optional). The jump test uses it to "
                                          "double-check the jump height."),
+    challenge_raises: Optional[int] = Form(
+        None, ge=1, le=9, description="Official tests: how many times the athlete was asked to raise "
+                                      "both hands at the start (the live start signal)."),
+    challenge_seconds: float = Form(
+        8, ge=2, le=30, description="Official tests: how long the start signal part lasts, in seconds."),
 ):
     # Note: this is a normal `def` (not `async def`) so FastAPI runs the slow
     # video processing in a background thread and the server stays responsive.
@@ -162,7 +167,8 @@ def analyze(
 
         # 4. Quality check, rep counting, form feedback, annotated video
         result = analyze_video(upload_path, test_type, annotated_path, keypoints=keypoints,
-                               athlete_height_cm=athlete_height_cm)
+                               athlete_height_cm=athlete_height_cm,
+                               challenge_raises=challenge_raises, challenge_seconds=challenge_seconds)
     finally:
         # We don't need our temporary copy of the upload any more.
         if os.path.exists(upload_path):

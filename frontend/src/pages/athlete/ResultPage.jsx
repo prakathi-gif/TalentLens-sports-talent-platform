@@ -128,6 +128,15 @@ export default function ResultPage({ viewer = "athlete" }) {
         Percentiles currently use sample benchmark values, so treat them as an estimate.
       </p>
 
+      {result.official ? (
+        result.liveCheck?.passed ? (
+          <p className="text-sm text-teal-700">🏅 Official test: recorded live (start signal done: hands raised {result.liveCheck.seen} times).</p>
+        ) : (
+          <p className="text-sm text-amber-800">🏅 Official test, but the start signal wasn't seen (asked {result.liveCheck?.asked}, saw {result.liveCheck?.seen}).</p>
+        )
+      ) : (
+        !result.isDemo && <p className="text-sm text-slate-500">🔁 Practice test (not an official live recording).</p>
+      )}
       {result.exerciseCheck && <ExerciseCheck check={result.exerciseCheck} chosen={testName} />}
 
       {result.isDemo && (

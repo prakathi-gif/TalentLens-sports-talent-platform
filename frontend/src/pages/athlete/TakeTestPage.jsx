@@ -1,4 +1,6 @@
 // One test: recording instructions, then record or upload a video, check it, and submit.
+// Official test = recorded live here, starting with a random start signal (anti-cheat).
+// Practice     = record or upload any video (doesn't count as "official" for coaches).
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, uploadVideo } from "../../api/client";
@@ -6,6 +8,7 @@ import VideoRecorder from "../../components/VideoRecorder";
 import { ErrorMessage, Loading } from "../../components/ui";
 
 const MAX_UPLOAD_MB = 100;
+const LYING_TESTS = ["situp", "pushup"]; // the camera box is wide for these
 const ALLOWED_EXTENSIONS = ["mp4", "mov", "webm", "avi", "mkv"];
 
 // Tips that apply to every test.
@@ -22,8 +25,9 @@ export default function TakeTestPage() {
   const navigate = useNavigate();
 
   const [test, setTest] = useState(null);
-  const [mode, setMode] = useState("record"); // "record" | "upload"
-  const [video, setVideo] = useState(null);   // { blob, fileName, url }
+  const [official, setOfficial] = useState(true); // official (live) or practice
+  const [mode, setMode] = useState("record");     // practice: "record" | "upload"
+  const [video, setVideo] = useState(null);       // { blob, fileName, url, challengeId }
   const [progress, setProgress] = useState(null);
   const [error, setError] = useState(null);
 
@@ -41,9 +45,9 @@ export default function TakeTestPage() {
   // Free the preview URL when the video changes or the page closes.
   useEffect(() => () => video && URL.revokeObjectURL(video.url), [video]);
 
-  function chooseVideo(blob, fileName) {
+  function chooseVideo(blob, fileName, signal) {
     setError(null);
-    setVideo({ blob, fileName, url: URL.createObjectURL(blob) });
+    setVideo({ blob, fileName, url: URL.createObjectURL(blob), challengeId: signal?.challengeId || null });
   }
 
   function handleFileChosen(e) {
@@ -70,6 +74,7 @@ export default function TakeTestPage() {
         file: video.blob,
         fileName: video.fileName,
         testType: testId,
+        challengeId: video.challengeId,
         onProgress: setProgress,
       });
       navigate(`/athlete/jobs/${jobId}`);
@@ -123,6 +128,39 @@ export default function TakeTestPage() {
       <div className="card space-y-4">
         {!video ? (
           <>
+            {/* Official (live) or practice */}
+            <div className="grid gap-2 sm:grid-cols-2">
+              {[
+                [true, "🏅 Official test", "Recorded live here, with a start signal. Coaches can trust it."],
+                [false, "🔁 Practice", "Record or upload any video, just to train."],
+              ].map(([value, label, hint]) => (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => { setOfficial(value); setMode("record"); setError(null); }}
+                  className={`rounded-xl border-2 p-3 text-left ${official === value ? "border-teal-600 bg-teal-50" : "border-slate-200 hover:bg-slate-50"}`}
+                >
+                  <p className="font-semibold">{label}</p>
+                  <p className="text-xs text-slate-500">{hint}</p>
+                </button>
+              ))}
+            </div>
+
+            {official ? (
+              <>
+                <p className="rounded-xl bg-sky-50 p-3 text-sm text-sky-900">
+                  When recording starts, the app tells you how many times to <b>raise both hands above your head</b> (standing,
+                  in view of the camera). Then it says <b>"Go!"</b> and you do the test. This proves the video was recorded
+                  just now.
+                </p>
+                <VideoRecorder
+                  onRecorded={chooseVideo}
+                  layout={LYING_TESTS.includes(testId) ? "lying" : "standing"}
+                  getSignal={() => api.startChallenge(testId)}
+                />
+              </>
+            ) : (
+              <>
             <div className="flex gap-2 rounded-xl bg-slate-100 p-1">
               {[["record", "Record now"], ["upload", "Upload a video"]].map(([value, label]) => (
                 <button
@@ -137,7 +175,7 @@ export default function TakeTestPage() {
             </div>
 
             {mode === "record" ? (
-              <VideoRecorder onRecorded={chooseVideo} />
+              <VideoRecorder onRecorded={chooseVideo} layout={LYING_TESTS.includes(testId) ? "lying" : "standing"} />
             ) : (
               <label className="flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 p-8 text-center hover:border-teal-500">
                 <span className="text-3xl">📁</span>
@@ -146,10 +184,12 @@ export default function TakeTestPage() {
                 <input type="file" accept="video/*" className="hidden" onChange={handleFileChosen} data-testid="file-input" />
               </label>
             )}
+              </>
+            )}
           </>
         ) : (
           <>
-            <h2 className="font-bold">Check your video</h2>
+            <h2 className="font-bold">Check your video {video.challengeId ? "(🏅 official test)" : "(practice)"}</h2>
             <p className="text-sm text-slate-500">Make sure your whole body is visible the whole time, then submit it.</p>
             <video src={video.url} controls playsInline className="max-h-[60vh] w-full rounded-2xl bg-slate-900" />
 
@@ -170,7 +210,7 @@ export default function TakeTestPage() {
                 Submit for analysis
               </button>
               <button type="button" className="btn-secondary" onClick={() => setVideo(null)} disabled={uploading}>
-                {mode === "record" ? "Record again" : "Choose another video"}
+                {official || mode === "record" ? "Record again" : "Choose another video"}
               </button>
             </div>
           </>

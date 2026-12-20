@@ -5,29 +5,45 @@ FastAPI service (Stage 3) will call.
   video -> keypoints -> quality check -> angles -> reps -> form feedback -> annotated video
   (+ Stage 9: my trained model checks which exercise is actually in the video)
   (+ Stage 10: vertical jump measurement, and cheat checks -> "needs review")
+  (+ official tests: the live start signal "raise both hands N times" is checked)
 """
 
+import math
 import os
 
 import config
-from core.angles import joint_angle_for_frame, smooth
+from core.angles import best_side_points, joint_angle_for_frame, smooth
 from core.annotator import create_annotated_video
 from core.form_checks import check_rep_form
 from core.integrity import check_integrity
 from core.jump import measure_jumps
+from core.liveness import check_live_signal
 from core.pose_extractor import extract_keypoints
 from core.quality_check import check_video_quality
 from core.rep_counter import count_reps
 from ml.exercise_classifier import check_exercise
 
 
-def analyze_video(video_path, exercise, annotated_path=None, keypoints=None, athlete_height_cm=None):
+def _is_lying(landmarks, width, height):
+    """True if the shoulder-hip line is closer to horizontal than vertical (lying down)."""
+    points = best_side_points(landmarks, ("SHOULDER", "HIP"), width, height) if landmarks else None
+    if points is None:
+        return False
+    (sx, sy), (hx, hy) = points
+    tilt = math.degrees(math.atan2(abs(sx - hx), abs(sy - hy)))  # 0 = upright, 90 = lying flat
+    return tilt > config.LYING_TORSO_TILT
+
+
+def analyze_video(video_path, exercise, annotated_path=None, keypoints=None, athlete_height_cm=None,
+                  challenge_raises=None, challenge_seconds=None):
     """
     Analyse one exercise video.
 
     annotated_path:    where to save the annotated video (None = don't create one).
     keypoints:         pass pre-extracted keypoints to skip running MediaPipe again.
     athlete_height_cm: optional; lets the jump test double-check its height in cm.
+    challenge_raises / challenge_seconds: official tests only - the start signal the athlete
+                       was asked to do ("raise both hands N times" in the first S seconds).
     """
     if exercise not in config.EXERCISES:
         raise ValueError(f"Unknown exercise '{exercise}'. Options: {list(config.EXERCISES)}")
@@ -51,8 +67,16 @@ def analyze_video(video_path, exercise, annotated_path=None, keypoints=None, ath
     if not quality["passed"]:
         result.update({"status": "rejected", "rep_count": 0, "good_rep_count": 0,
                        "reps": [], "summary_feedback": [], "annotated_video": None,
-                       "exercise_check": None, "best_jump_cm": None, "review": None})
+                       "exercise_check": None, "best_jump_cm": None, "review": None,
+                       "live_check": None})
         return result
+
+    # Official test: did the athlete do the random start signal? (None for practice tests)
+    result["live_check"] = None
+    signal_end_s = 0
+    if challenge_raises:
+        result["live_check"] = check_live_signal(keypoints, challenge_raises, challenge_seconds)
+        signal_end_s = challenge_seconds + config.LIVENESS["extra_seconds"]
 
     # Stage 9: does the movement look like the chosen exercise? (None if no model trained)
     result["exercise_check"] = check_exercise(keypoints, exercise)
@@ -63,14 +87,24 @@ def analyze_video(video_path, exercise, annotated_path=None, keypoints=None, ath
     raw_angles = [joint_angle_for_frame(f["landmarks"], settings["joint"], width, height)
                   for f in keypoints["frames"]]
     angles = smooth(raw_angles, config.SMOOTHING_WINDOW)
+    # The start signal part isn't part of the test: don't count reps there.
+    signal_frames = int(signal_end_s * fps)
+    count_angles = [None] * signal_frames + angles[signal_frames:]
 
     # 3. Count reps (or jumps), then check the form of each one.
     best_jump_cm = None
     if settings.get("kind") == "jump":
         reps, result["jump_measurement"] = measure_jumps(keypoints, athlete_height_cm)
+        reps = [j for j in reps if j["start_time_s"] >= signal_end_s]   # ignore the start signal part
+        for number, jump in enumerate(reps, start=1):
+            jump["rep"] = number
         best_jump_cm = max((j["height_cm"] for j in reps), default=None)
     else:
-        reps = count_reps(angles, settings["start_angle"], settings["peak_angle"])
+        # Sit-ups / push-ups: a rep can only start while lying down.
+        can_start = None
+        if settings.get("start_lying"):
+            can_start = [_is_lying(f["landmarks"], width, height) for f in keypoints["frames"]]
+        reps = count_reps(count_angles, settings["start_angle"], settings["peak_angle"], can_start)
         for rep in reps:
             rep["start_time_s"] = round(rep["start_frame"] / fps, 2)
             rep["end_time_s"] = round(rep["end_frame"] / fps, 2)

@@ -11,6 +11,7 @@ Checks:
   reps_too_fast        - every rep faster than a human can do it (sped-up video?)
   jump_too_high        - a jump higher than believable
   jump_timing_mismatch - flight time and hip movement disagree (slowed-down video?)
+  live_check_failed    - official test: the random start signal wasn't done (old / not live video?)
 """
 
 import math
@@ -27,6 +28,9 @@ def check_integrity(keypoints, result):
     def flag(code, **values):
         reasons.append({"code": code, "message": config.REVIEW_MESSAGES[code].format(**values)})
 
+    live = result.get("live_check")
+    if live and not live["passed"]:
+        flag("live_check_failed", asked=live["asked"], seen=live["seen"])
     _check_exercise(result, flag)
     _check_gaps(keypoints, flag)
     _check_person_change(keypoints, flag)

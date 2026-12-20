@@ -87,6 +87,9 @@ export const api = {
   listShortlist: () => request("GET", "/api/shortlist"),
   addToShortlist: (data) => request("POST", "/api/shortlist", data),
   removeFromShortlist: (id) => request("DELETE", `/api/shortlist/${id}`),
+  // Official test: a one-time random start signal ("raise both hands N times")
+  startChallenge: (testType) => request("POST", "/api/challenges", { testType }),
+
   // Coach verification (coach ID checked by the admin)
   getCoachVerification: () => request("GET", "/api/coach/verification"),
   sendCoachVerification: (formData) => request("POST", "/api/coach/verification", formData),
@@ -106,10 +109,12 @@ function toQuery(params) {
  * upload progress, which matters for big videos on slow mobile connections.
  * onProgress(percent) is called while uploading. Resolves to { jobId, status, position }.
  */
-export function uploadVideo({ file, fileName, testType, onProgress }) {
+// challengeId: official tests only (the start code from api.startChallenge).
+export function uploadVideo({ file, fileName, testType, challengeId, onProgress }) {
   return new Promise((resolve, reject) => {
     const form = new FormData();
     form.append("testType", testType); // the athlete comes from the login token
+    if (challengeId) form.append("challengeId", challengeId);
     form.append("video", file, fileName);
 
     const xhr = new XMLHttpRequest();

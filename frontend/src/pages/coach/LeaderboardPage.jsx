@@ -5,7 +5,7 @@ import { api } from "../../api/client";
 import CoachFilters, { useFilters } from "../../components/CoachFilters";
 import { DemoTag, ErrorMessage, Loading, PercentileBadge, TEST_NAMES, formatDate } from "../../components/ui";
 
-const DEFAULT_FILTERS = { testType: "situp", ageGroup: "", gender: "", region: "" };
+const DEFAULT_FILTERS = { testType: "situp", ageGroup: "", gender: "", region: "", official: "" };
 
 export default function LeaderboardPage() {
   const [filters, setFilter] = useFilters(DEFAULT_FILTERS);
@@ -18,7 +18,7 @@ export default function LeaderboardPage() {
     api.getLeaderboard({ ...filters, limit: 100 }).then(setData).catch(setError);
     // filters is rebuilt every render, so depend on its values
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filters.testType, filters.ageGroup, filters.gender, filters.region]);
+  }, [filters.testType, filters.ageGroup, filters.gender, filters.region, filters.official]);
 
   return (
     <div className="space-y-4">
@@ -30,6 +30,10 @@ export default function LeaderboardPage() {
       </div>
 
       <CoachFilters filters={filters} setFilter={setFilter} showRegion />
+      <label className="flex items-center gap-2 text-sm text-slate-600">
+        <input type="checkbox" checked={filters.official === "true"} onChange={(e) => setFilter("official", e.target.checked ? "true" : "")} />
+        Only official tests (recorded live with the start signal)
+      </label>
       <ErrorMessage error={error} />
 
       {!data ? (
@@ -56,6 +60,7 @@ export default function LeaderboardPage() {
                   <td className="whitespace-nowrap px-4 py-3 font-bold text-slate-900">{e.rank <= 3 ? ["🥇", "🥈", "🥉"][e.rank - 1] : e.rank}</td>
                   <td className="whitespace-nowrap px-4 py-3 font-semibold text-teal-800">
                     {e.name} {e.isDemo && <DemoTag />}
+                    {e.official && <span title="Official live test" className="ml-1">🏅</span>}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 capitalize">
                     {e.age} · {e.gender}

@@ -34,7 +34,7 @@ async function analyse(job, athlete) {
   if (!fs.existsSync(videoPath)) {
     throw Object.assign(new Error("The uploaded video file is missing."), { retryable: false });
   }
-  const cv = await cvClient.analyzeVideo(videoPath, job.testType, athlete.heightCm);
+  const cv = await cvClient.analyzeVideo(videoPath, job.testType, athlete.heightCm, job.challenge);
 
   // 2. Copy the annotated video from the CV service into our own storage
   let annotatedVideoUrl = null;
@@ -92,6 +92,8 @@ async function analyse(job, athlete) {
     quality: { passed: cv.quality.passed, reasons: cv.quality.reasons, stats: cv.quality.stats },
     exerciseCheck: toExerciseCheck(cv.exercise_check),
     review,
+    official: Boolean(job.official),
+    liveCheck: cv.live_check || null,         // { asked, seen, passed, signal_seconds } or null
     originalVideoUrl: `/media/uploads/${job.videoFile}`,
     annotatedVideoUrl,
   });

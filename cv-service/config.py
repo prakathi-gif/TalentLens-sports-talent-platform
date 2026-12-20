@@ -61,6 +61,7 @@ EXERCISES = {
         "joint": ("SHOULDER", "HIP", "KNEE"),
         "start_angle": 115,
         "peak_angle": 75,
+        "start_lying": True,     # reps only start once the body is lying down (not while getting down)
         "min_rep_seconds": 0.7,  # faster than this every rep = suspicious (Stage 10)
         "form": {
             "max_peak_angle": 60,   # hip angle must get below this at the top
@@ -73,6 +74,7 @@ EXERCISES = {
         "joint": ("SHOULDER", "ELBOW", "WRIST"),
         "start_angle": 150,
         "peak_angle": 110,
+        "start_lying": True,
         "min_rep_seconds": 0.5,
         "form": {
             "max_peak_angle": 95,      # elbows must bend to about 90 deg
@@ -226,5 +228,22 @@ REVIEW_MESSAGES = {
     "person_changed": "The person in the video seems to change at {time:.1f}s.",
     "reps_too_fast": "Reps are faster than humanly likely ({seconds:.2f}s each) - the video may be sped up.",
     "jump_too_high": "A {height:.0f} cm jump is higher than believable.",
+    "live_check_failed": "Official test: the start signal wasn't done - asked to raise both hands {asked} times, the AI saw {seen}. The video may not have been recorded live.",
     "jump_timing_mismatch": "Flight time and body movement don't agree ({flight:.0f} cm vs {body:.0f} cm) - the video may be slowed down or sped up.",
+}
+
+# "Lying down" = the shoulder-to-hip line is tilted more than this from vertical.
+# (Used by "start_lying" above: standing up or kneeling never starts a sit-up / push-up.)
+LYING_TORSO_TILT = 50
+
+# ---------------------------------------------------------------------------
+# Live official test: the random start signal (see core/liveness.py)
+# ---------------------------------------------------------------------------
+# The app asks "raise both hands above your head N times" (N is random) at the
+# start of the recording. A video recorded earlier can't know N, so seeing the
+# right number of raises proves the video was recorded live, just now.
+# The backend sends N and how long the signal part lasts (challenge_seconds).
+LIVENESS = {
+    "extra_seconds": 1.0,    # also look a little after the signal time (people are slow)
+    "min_up_seconds": 0.15,  # hands must stay up this long to count (ignores flicker)
 }
