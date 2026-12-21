@@ -7,9 +7,6 @@ an athlete records a fitness test on their phone. The AI counts the reps, checks
 scores the result against others of the same age and gender. Coaches then see results they can
 trust, so they can spot talent wherever it is.
 
-> The demo runs on free hosting. After 15 minutes without visitors it sleeps, so the first visit
-> takes about a minute. A video is analysed in a few minutes online (about 30 seconds on a laptop).
-
 ## Features
 
 **For athletes**
