@@ -14,6 +14,7 @@ const express = require("express");
 const multer = require("multer");
 const config = require("../config");
 const db = require("../data");
+const storage = require("../services/storage");
 const AppError = require("../utils/AppError");
 const { requireAuth, requireRole } = require("../middleware/auth");
 const { uploadLimiter } = require("../middleware/rateLimits");
@@ -114,13 +115,15 @@ router.post("/", uploadLimiter, uploadDocument, async (req, res) => {
     else if (!looksLikeDocument(req.file.path)) errors.push("document must be a real JPG, PNG, WEBP or PDF file.");
     if (errors.length) throw new AppError(400, "validation_error", "Please check your verification details.", errors);
 
+    // Keep the file (on this computer, or privately in Cloudinary online).
+    const documentFile = await storage.saveCoachDocument(req.file.path, req.file.filename);
     // Sending again (e.g. after a rejection) replaces the old ID file.
     const oldFile = user.coachVerification?.documentFile;
     const updated = await db.updateUser(user.id, {
       coachVerification: {
         status: "pending",
         organisation, position, idNumber,
-        documentFile: req.file.filename,
+        documentFile,
         documentName: req.file.originalname.slice(0, 200),
         submittedAt: new Date(),
         reviewedAt: null,
@@ -130,7 +133,7 @@ router.post("/", uploadLimiter, uploadDocument, async (req, res) => {
         emailConfirmedAt: user.coachVerification?.emailConfirmedAt || undefined,
       },
     });
-    if (oldFile) fs.rm(path.join(config.coachIdsDir, oldFile), { force: true }, () => {});
+    if (oldFile) storage.removeCoachDocument(oldFile);
     res.json(statusView(updated));
   } catch (err) {
     removeUpload();

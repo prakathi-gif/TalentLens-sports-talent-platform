@@ -57,4 +57,18 @@ if os.path.exists(SAMPLE):
 else:
     print(f"(skipped real video test: {SAMPLE} not found)")
 
+# Stage 11: with a key set (online), only callers with the right X-API-Key get in.
+import config
+config.API_KEY = "test-secret"
+assert client.get("/health").status_code == 200                      # health stays public
+r = client.post("/analyze", data={"test_type": "squat"})
+assert r.status_code == 401 and r.json()["error"] == "unauthorized", r.text
+r = client.post("/analyze", data={"test_type": "squat"}, headers={"X-API-Key": "wrong"})
+assert r.status_code == 401
+assert client.get("/videos/x.mp4").status_code == 401
+r = client.post("/analyze", data={"test_type": "squat"}, headers={"X-API-Key": "test-secret"})
+assert r.status_code == 400 and r.json()["error"] == "invalid_request"  # key OK -> normal check (no video)
+config.API_KEY = ""
+print("API key: no key / wrong key -> 401, right key -> allowed, /health public: OK")
+
 print("\nAll API checks passed.")

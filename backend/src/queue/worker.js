@@ -8,6 +8,7 @@ const fs = require("fs");
 const path = require("path");
 const { Worker, UnrecoverableError } = require("bullmq");
 const config = require("../config");
+const storage = require("../services/storage");
 const db = require("../data");
 const logger = require("../utils/logger");
 const { bullConnection } = require("../redis");
@@ -37,11 +38,13 @@ async function analyse(job, athlete) {
   const cv = await cvClient.analyzeVideo(videoPath, job.testType, athlete.heightCm, job.challenge);
 
   // 2. Copy the annotated video from the CV service into our own storage
+  //    (this computer, or Cloudinary online - see services/storage.js)
   let annotatedVideoUrl = null;
   if (cv.annotated_video_url) {
     const fileName = `${job.id}.mp4`;
-    await cvClient.downloadFile(cv.annotated_video_url, path.join(config.annotatedDir, fileName));
-    annotatedVideoUrl = `/media/annotated/${fileName}`;
+    const localPath = path.join(config.annotatedDir, fileName);
+    await cvClient.downloadFile(cv.annotated_video_url, localPath);
+    annotatedVideoUrl = await storage.saveResultVideo(localPath, fileName);
   }
 
   // 3. Score it (only if the video passed the quality check)
@@ -62,7 +65,7 @@ async function analyse(job, athlete) {
 
   // 5. Save the result. Age, gender and region are copied in, so the
   //    leaderboard shows the athlete's details at the time of the test.
-  return db.createResult({
+  const result = await db.createResult({
     jobId: job.id,
     athleteId: athlete.id,
     testType: job.testType,
@@ -97,6 +100,9 @@ async function analyse(job, athlete) {
     originalVideoUrl: `/media/uploads/${job.videoFile}`,
     annotatedVideoUrl,
   });
+  // Online the server disk is temporary: the original upload isn't needed any more.
+  if (storage.usingCloud()) fs.rm(videoPath, { force: true }, () => {});
+  return result;
 }
 
 // BullMQ calls this for every job. Throwing an error = "this try failed".

@@ -8,6 +8,9 @@ const fs = require("fs");
 const path = require("path");
 const config = require("../config");
 
+// Online the CV service is public, so it asks for a shared secret key (CV_API_KEY).
+const authHeaders = () => (config.cvApiKey ? { "X-API-Key": config.cvApiKey } : {});
+
 function cvError(message, retryable) {
   return Object.assign(new Error(message), { retryable });
 }
@@ -31,6 +34,7 @@ async function analyzeVideo(videoPath, testType, heightCm, challenge) {
     response = await fetch(`${config.cvServiceUrl}/analyze`, {
       method: "POST",
       body: form,
+      headers: authHeaders(),
       signal: AbortSignal.timeout(config.cvTimeoutMs),
     });
   } catch (err) {
@@ -47,10 +51,16 @@ async function analyzeVideo(videoPath, testType, heightCm, challenge) {
 }
 
 // Download a file (the annotated video) from the CV service and save it locally.
+// Only the file name is taken from the CV's link: we always download from OUR CV service
+// address, so a wrong link can never make the backend fetch some other website.
 async function downloadFile(url, destinationPath) {
+  const fileName = path.basename(new URL(url, config.cvServiceUrl).pathname);
   let response;
   try {
-    response = await fetch(url, { signal: AbortSignal.timeout(config.cvTimeoutMs) });
+    response = await fetch(`${config.cvServiceUrl}/videos/${encodeURIComponent(fileName)}`, {
+      headers: authHeaders(),
+      signal: AbortSignal.timeout(config.cvTimeoutMs),
+    });
   } catch {
     throw cvError("Could not download the annotated video from the CV service.", true);
   }

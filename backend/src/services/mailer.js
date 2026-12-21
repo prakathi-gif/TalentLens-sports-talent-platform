@@ -1,7 +1,8 @@
 // Sends emails (only used for the coach "official email" check at the moment).
-//   SMTP_HOST set (online)  -> really sends it, through any SMTP email service
-//   SMTP_HOST not set (my PC) -> saves the email as a text file in storage/dev-outbox
-//                                and prints where, so the link can still be opened
+//   BREVO_API_KEY set -> sends through Brevo's web API (https). Used online, because
+//                        Render's free plan blocks the SMTP email ports.
+//   SMTP_HOST set     -> sends through any SMTP service, e.g. Gmail (my PC)
+//   neither           -> saves the email as a text file in storage/dev-outbox
 const fs = require("fs");
 const path = require("path");
 const nodemailer = require("nodemailer");
@@ -21,7 +22,28 @@ function getTransport() {
   return transport;
 }
 
+// "TalentLens <a@b.com>" -> { name: "TalentLens", email: "a@b.com" }
+function parseFrom(from) {
+  const match = /^\s*(.*?)\s*<([^>]+)>\s*$/.exec(from);
+  return match ? { name: match[1] || undefined, email: match[2] } : { email: from.trim() };
+}
+
+async function sendWithBrevo({ to, subject, text }) {
+  const response = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: { "api-key": config.brevoApiKey, "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ sender: parseFrom(config.smtp.from), to: [{ email: to }], subject, textContent: text }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) throw new Error(`Brevo could not send the email (HTTP ${response.status}): ${await response.text()}`);
+}
+
 async function sendMail({ to, subject, text }) {
+  if (config.brevoApiKey) {
+    await sendWithBrevo({ to, subject, text });
+    logger.info("Email sent (Brevo)", { to, subject });
+    return { sent: true };
+  }
   if (config.smtp.host) {
     await getTransport().sendMail({ from: config.smtp.from, to, subject, text });
     logger.info("Email sent", { to, subject });

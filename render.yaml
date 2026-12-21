@@ -1,0 +1,54 @@
+# Stage 11: Render "Blueprint" - creates the backend + its Redis in one go.
+# In Render: New > Blueprint > pick this GitHub repo. Values marked "sync: false" are
+# secrets: Render asks for them once and they never go into Git.
+services:
+  # The Express backend (API + Socket.io + the queue worker in the same process).
+  - type: web
+    name: talentlens-backend
+    runtime: node
+    plan: free
+    rootDir: backend
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: JWT_SECRET
+        generateValue: true          # Render makes a long random secret
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: talentlens-redis
+          property: connectionString
+      - key: RUN_WORKER_IN_API
+        value: "true"
+      - key: TRUST_PROXY
+        value: "1"                   # Render sits in front of the app (real visitor IP)
+      - key: LOG_FORMAT
+        value: json
+      - key: MONGODB_URI             # from MongoDB Atlas
+        sync: false
+      - key: CV_SERVICE_URL          # https://<user>-talentlens-cv.hf.space
+        sync: false
+      - key: CV_API_KEY              # same secret as in the Hugging Face Space
+        sync: false
+      - key: CORS_ORIGIN             # the Vercel website address
+        sync: false
+      - key: APP_URL                 # the Vercel website address (for email links)
+        sync: false
+      - key: CLOUDINARY_URL          # cloudinary://<key>:<secret>@<cloud name>
+        sync: false
+      - key: BREVO_API_KEY           # emails (Render's free plan blocks SMTP)
+        sync: false
+      - key: SMTP_FROM               # e.g. TalentLens <talentlens.app2026@gmail.com>
+        sync: false
+
+  # Redis for the job queue + rate limits. Internal only: no address on the internet.
+  - type: keyvalue
+    name: talentlens-redis
+    plan: free
+    maxmemoryPolicy: noeviction      # never throw away queued jobs when memory is full
+    ipAllowList: []

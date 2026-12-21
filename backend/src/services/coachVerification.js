@@ -8,6 +8,7 @@ const path = require("path");
 const config = require("../config");
 const db = require("../data");
 const { sendMail } = require("./mailer");
+const storage = require("./storage");
 
 const DECISIONS = { approve: "verified", reject: "rejected" };
 
@@ -50,10 +51,10 @@ async function sendEmailLink(user, workEmail) {
   return updated;
 }
 
-// The full path of a coach's ID file on this computer (for the admin to open).
+// Where the admin can open a coach's ID: a file on this computer, or (online) a private
+// Cloudinary link that works for 1 hour.
 function documentPath(user) {
-  const file = user.coachVerification?.documentFile;
-  return file ? path.join(config.coachIdsDir, file) : null;
+  return storage.coachDocumentLink(user.coachVerification?.documentFile);
 }
 
 // decision: "approve" or "reject". note: the reason, shown to the coach.

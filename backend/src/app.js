@@ -1,6 +1,7 @@
 // The Express app: middleware + routes. (server.js starts it; tests can import it directly.)
 const express = require("express");
 const cors = require("cors");
+const helmet = require("helmet");
 const config = require("./config");
 const cvClient = require("./services/cvClient");
 const { queueSize } = require("./queue/jobQueue");
@@ -23,13 +24,17 @@ const app = express();
 app.set("trust proxy", config.trustProxy); // so req.ip is the visitor, not the proxy (see config)
 
 app.use(requestLogger); // first, so every request (even failed ones) is logged with an id
+// Stage 11: safe HTTP headers (no MIME sniffing, no framing, HSTS...). This server only
+// sends JSON and videos, so the "cross-origin" rule is relaxed for the videos: the
+// website (another address) must be allowed to play them.
+app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 app.use(cors({ origin: config.corsOrigin, exposedHeaders: ["X-Request-Id", "RateLimit", "RateLimit-Policy"] }));
 app.use(express.json({ limit: "100kb" }));
 app.use("/api", apiLimiter);
 
 // Annotated videos, e.g. /media/annotated/<jobId>.mp4. (Original uploads are NOT served.)
 // A <video> tag can't send a login token, so these are public to anyone who knows the
-// random file name. Stage 11 moves videos to cloud storage.
+// random file name. Online (CLOUDINARY_URL set) they are Cloudinary links instead.
 app.use("/media/annotated", express.static(config.annotatedDir));
 
 app.get("/api/health", async (req, res) => {

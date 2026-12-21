@@ -12,6 +12,7 @@ Docs:  http://127.0.0.1:8000/docs   (interactive page to try the API in the brow
 
 import logging
 import os
+import hmac
 import uuid
 from enum import Enum
 from typing import Optional
@@ -40,6 +41,21 @@ app = FastAPI(title="TalentLens CV Service", version="1.0.0")
 TestType = Enum("TestType", {name: name for name in config.EXERCISES}, type=str)
 # The live start signal actions (official tests).
 SignalAction = Enum("SignalAction", {name: name for name in config.SIGNAL_COMMANDS}, type=str)
+
+# Online: only callers with the shared secret key (our backend) may analyse or download videos.
+@app.middleware("http")
+async def require_api_key(request: Request, call_next):
+    if config.API_KEY and request.url.path not in config.PUBLIC_PATHS:
+        given = request.headers.get("x-api-key", "")
+        if not hmac.compare_digest(given.encode(), config.API_KEY.encode()):   # same time for any wrong key
+            return JSONResponse(status_code=401, content={"error": "unauthorized", "message": "Missing or wrong API key."})
+    return await call_next(request)
+
+
+@app.get("/", include_in_schema=False)
+def root():
+    return {"service": "TalentLens CV service", "health": "/health", "docs": "/docs"}
+
 
 # Annotated videos are served as static files, e.g. /videos/<id>.mp4
 app.mount("/videos", StaticFiles(directory=config.ANNOTATED_DIR), name="videos")

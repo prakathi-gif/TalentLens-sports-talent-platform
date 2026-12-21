@@ -147,6 +147,12 @@ HOST = os.getenv("CV_HOST", "127.0.0.1")
 PORT = int(os.getenv("CV_PORT", "8000"))
 # Public address of this service, used to build links to annotated videos.
 PUBLIC_URL = os.getenv("CV_PUBLIC_URL", f"http://{HOST}:{PORT}")
+# Stage 11: online this service is public, so a shared secret key (header X-API-Key) is
+# required for /analyze and /videos. Same value as CV_API_KEY in the backend.
+# Not set (my PC) = no key needed. A secret: set it as an environment variable, never here.
+API_KEY = os.getenv("CV_API_KEY", "")
+# Paths anyone may open without the key (health check and the API docs page).
+PUBLIC_PATHS = {"/", "/health", "/docs", "/openapi.json"}
 
 UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")  # temporary copies of incoming videos
 MAX_UPLOAD_MB = int(os.getenv("CV_MAX_UPLOAD_MB", "100"))

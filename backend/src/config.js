@@ -15,12 +15,19 @@ function list(text) {
 module.exports = {
   port: Number(process.env.PORT || 5000),
 
-  // The React app's address (allowed to call this API from the browser).
-  corsOrigin: process.env.CORS_ORIGIN || "http://localhost:5173",
+  // The React app's address(es) allowed to call this API from the browser.
+  // Several: CORS_ORIGIN=https://talentlens.vercel.app,http://localhost:5173
+  corsOrigin: (process.env.CORS_ORIGIN || "http://localhost:5173").split(",").map((o) => o.trim()).filter(Boolean),
 
   // Python CV service (Stage 3).
   cvServiceUrl: process.env.CV_SERVICE_URL || "http://127.0.0.1:8000",
   cvTimeoutMs: Number(process.env.CV_TIMEOUT_MS || 5 * 60 * 1000), // 5 minutes
+  // Stage 11: a shared secret so only our backend can use the (public) CV service online.
+  // Must be the same value as CV_API_KEY in the CV service. Empty = no key (my PC).
+  cvApiKey: process.env.CV_API_KEY || "",
+
+  // Stage 11: cloud file storage (services/storage.js). Empty = keep files on this computer.
+  cloudinaryUrl: process.env.CLOUDINARY_URL || "",
 
   // MongoDB connection (Stage 7). Local default; use an Atlas URI when deploying.
   mongoUri: process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/talentlens",
@@ -98,10 +105,13 @@ module.exports = {
   },
 
   // Where links in emails point to (the website).
-  appUrl: process.env.APP_URL || process.env.CORS_ORIGIN || "http://localhost:5173",
+  appUrl: process.env.APP_URL || (process.env.CORS_ORIGIN || "http://localhost:5173").split(",")[0].trim(),
 
-  // Sending emails (any SMTP service, e.g. Brevo or Gmail with an app password).
-  // Not set = emails are saved as files in storage/dev-outbox instead (fine on my PC).
+  // Sending emails (services/mailer.js), the first one that is set is used:
+  //   BREVO_API_KEY - Brevo's web API (online: Render's free plan blocks SMTP ports)
+  //   SMTP_HOST     - any SMTP service, e.g. Gmail with an app password (my PC)
+  //   neither       - emails are saved as files in storage/dev-outbox
+  brevoApiKey: process.env.BREVO_API_KEY || "",
   smtp: {
     host: process.env.SMTP_HOST || "",
     port: Number(process.env.SMTP_PORT || 587),
