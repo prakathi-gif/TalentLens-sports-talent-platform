@@ -1,7 +1,22 @@
-# Stage 11: Render "Blueprint" - creates the backend + its Redis in one go.
+# Stage 11: Render "Blueprint" - creates the AI service, the backend and Redis in one go.
 # In Render: New > Blueprint > pick this GitHub repo. Values marked "sync: false" are
 # secrets: Render asks for them once and they never go into Git.
 services:
+  # The Python AI service (MediaPipe). Built from cv-service/Dockerfile.
+  # Uses ~260 MB at most (measured), the free plan gives 512 MB.
+  - type: web
+    name: talentlens-cv
+    runtime: docker
+    plan: free
+    rootDir: cv-service
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "8000"                # the port main.py listens on (see Dockerfile)
+      - key: CV_API_KEY
+        generateValue: true          # long random secret; only our backend knows it
+
   # The Express backend (API + Socket.io + the queue worker in the same process).
   - type: web
     name: talentlens-backend
@@ -31,10 +46,13 @@ services:
         value: json
       - key: MONGODB_URI             # from MongoDB Atlas
         sync: false
-      - key: CV_SERVICE_URL          # https://<user>-talentlens-cv.hf.space
+      - key: CV_SERVICE_URL          # the AI service address, e.g. https://talentlens-cv.onrender.com
         sync: false
-      - key: CV_API_KEY              # same secret as in the Hugging Face Space
-        sync: false
+      - key: CV_API_KEY              # copied from the AI service, so both always match
+        fromService:
+          type: web
+          name: talentlens-cv
+          envVarKey: CV_API_KEY
       - key: CORS_ORIGIN             # the Vercel website address
         sync: false
       - key: APP_URL                 # the Vercel website address (for email links)

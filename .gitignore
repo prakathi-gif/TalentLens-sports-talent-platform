@@ -4,7 +4,8 @@ __pycache__/
 *.pyc
 
 # Downloaded model files (re-download with: python download_model.py)
-cv-service/models/
+cv-service/models/*
+!cv-service/models/exercise_classifier.joblib
 
 # Videos and generated output (can be large / personal)
 cv-service/samples/
