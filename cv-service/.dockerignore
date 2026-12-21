@@ -17,3 +17,7 @@ uploads/
 .env
 Dockerfile
 .dockerignore
+# Tests are not needed in the image
+tests/
+pytest.ini
+requirements-dev.txt

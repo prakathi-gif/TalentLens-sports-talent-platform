@@ -11,7 +11,8 @@
     "smoke": "node scripts/smokeTest.js",
     "seed": "node scripts/seedDemo.js",
     "migrate": "node scripts/migrateJsonToMongo.js",
-    "coaches": "node scripts/coaches.js"
+    "coaches": "node scripts/coaches.js",
+    "test": "node --experimental-vm-modules --no-warnings=ExperimentalWarning node_modules/jest/bin/jest.js"
   },
   "engines": {
     "node": ">=20"
@@ -34,6 +35,15 @@
     "socket.io": "^4.8.4"
   },
   "devDependencies": {
-    "socket.io-client": "^4.8.4"
+    "jest": "^30.5.2",
+    "socket.io-client": "^4.8.4",
+    "supertest": "^7.3.2"
+  },
+  "jest": {
+    "testEnvironment": "node",
+    "setupFiles": [
+      "<rootDir>/tests/setup.js"
+    ],
+    "testTimeout": 20000
   }
 }

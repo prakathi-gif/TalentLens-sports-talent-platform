@@ -1,5 +1,7 @@
 # TalentLens – AI Sports Talent Assessment Platform
 
+[![CI](https://github.com/prakathi-gif/TalentLens-sports-talent-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/prakathi-gif/TalentLens-sports-talent-platform/actions/workflows/ci.yml)
+
 **Live demo:** https://talent-lens-flax-three.vercel.app
 
 Many athletes in small towns and villages never get a proper fitness assessment. With TalentLens,
@@ -130,21 +132,29 @@ Optional: run `npm run seed` in `backend` to add demo athletes and results.
 
 ## Tests
 
+GitHub Actions runs every test on each push ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
+pytest for the CV service, Jest + Supertest for the backend, and a build of the frontend.
+
+**CV service: 39 pytest tests** (angles, rep counting, form checks, jump physics, cheat checks,
+live signal, the ML features, and the API with its key check). They need no video.
 ```
 cd cv-service
 venv\Scripts\activate.bat
-python test_logic.py
-python test_api.py
-python test_ml.py
-python test_jump.py
-python test_live.py
+pip install -r requirements-dev.txt
+python -m pytest
 ```
+
+**Backend: 36 Jest tests.** Unit tests cover scoring, badges, email levels, tokens and input checks.
+API tests use Supertest on the real routes with a separate test database (`talentlens_jest`), and
+cover sign-up and login, roles, headers and CORS, challenges, and coach email verification.
+They need MongoDB and Redis running.
 ```
 cd backend
-npm run smoke
+npm test
 ```
-The smoke test needs all three services running. It runs 111 end-to-end checks: sign-up and
-login, permissions, uploads, the queue, Socket.io events, scoring, coach verification and live tests.
+
+**End to end:** `npm run smoke` (in `backend`) runs 111 checks against the running app, from uploads
+and the queue to Socket.io events and live tests. It needs all three services running.
 
 ## Deployment
 
@@ -171,4 +181,4 @@ carry a shared `X-API-Key`, which Render generates.
 
 - Free hosting is slow: a few minutes per video, and the app sleeps when unused.
 - The exercise classifier was trained on a small set of videos; more data would make it stronger.
-- Next: automated tests in GitHub Actions.
+- Next: more training videos for the classifier, and a paid plan for faster analysis.
